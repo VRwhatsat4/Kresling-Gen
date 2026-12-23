@@ -8,8 +8,8 @@ and the files to make it: PDF, SVG, PNG, DXF, an STL tube and STL embossing plat
 
 ![Kresling Studio: design controls on the left, the printable crease pattern in the middle, the folded tube and its energy curve on the right](docs/screenshot.png)
 
-> **About the name.** This repository is still called *Kresling-crease-Gen* after the
-> first app that lived here, Kresling Crease Generator. The app was rebuilt from scratch
+> **About the name.** This repository used to be called *Kresling-crease-Gen*, after the
+> first app that lived in it, Kresling Crease Generator. The app was rebuilt from scratch
 > around exact rigid-panel geometry and renamed **Kresling Studio**. The old app is in the
 > git history; its last version (v25) is commit `fb4f988`.
 

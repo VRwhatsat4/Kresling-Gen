@@ -8,7 +8,7 @@
   "homepage": "https://kreslinggen.vercel.app",
   "repository": {
     "type": "git",
-    "url": "https://github.com/ColaBear101/Kresling-crease-Gen.git"
+    "url": "https://github.com/VRwhatsat4/Kresling-Gen.git"
   },
   "engines": {
     "node": ">=20"
