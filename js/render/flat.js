@@ -16,7 +16,7 @@
 // Screen px = page mm * zoom + pan; pattern mm -> page mm through layout.toPage.
 // Everything on the paper uses PRINT / DASH; the desk around it uses theme tokens.
 
-import { infoLines, legendFor, SCALE_BAR_MM } from '../core/info.js';
+import { infoLines, legendFor, barIn } from '../core/info.js';
 import { layoutPattern, autoFitPercent, TILE_OVERLAP } from '../core/layout.js';
 import { PAGES } from '../core/params.js';
 import { PRINT, DASH, cssVar, onThemeChange } from '../ui/theme.js';
@@ -442,7 +442,7 @@ function pill(ctx, text, x, y, o) {
   ctx.restore();
 }
 
-// Info box: text column, legend and 50 mm scale bar (side by side when wide
+// Info box: text column, legend and scale bar (side by side when wide
 // enough, stacked otherwise). Laid out in page mm, shrunk until it fits the box.
 function paintInfo(ctx, design, pattern, layout, T) {
   const box = layout.info, lines = infoLines(design, pattern, layout);
@@ -467,7 +467,8 @@ function paintInfo(ctx, design, pattern, layout, T) {
 function layoutInfo(ctx, lines, legend, box, scale, f, font) {
   const ops = [], small = TEXT_MM.small * f, swatch = 8 * f, gap = 2 * f;
   const legendW = swatch + gap + Math.max(...legend.map((g) => measureMM(ctx, g.label, small, 400, font)));
-  const side = Math.max(legendW, SCALE_BAR_MM * scale) + 2;
+  const bar = barIn(box.w, scale);
+  const side = Math.max(legendW, bar.len) + 2;
   const two = box.w >= side + 70;
   const textW = two ? box.w - side - 6 : box.w;
   let y = box.y + 1;
@@ -488,7 +489,7 @@ function layoutInfo(ctx, lines, legend, box, scale, f, font) {
     x: x + (i % cols) * (legendW + 6), y: y2 + Math.floor(i / cols) * rowH,
   }));
   y2 += Math.ceil(legend.length / cols) * rowH + 1.5 * f;
-  ops.push({ t: 'bar', x, y: y2, len: SCALE_BAR_MM * scale, size: small });
+  ops.push({ t: 'bar', x, y: y2, len: bar.len, mm: bar.mm, size: small });
   y2 += small * 1.4 + 2.5;
   return { ops, h: Math.max(y, y2) - box.y };
 }
@@ -556,8 +557,8 @@ function paintSwatch(ctx, op, layout, T) {
 
 function paintBar(ctx, op, T) {
   const S = T.S, x0 = T.X(op.x), x1 = T.X(op.x + op.len), yb = T.Y(op.y + op.size * 1.4 + 1.2);
-  paintText(ctx, { text: `${SCALE_BAR_MM} mm`, x: op.x + op.len / 2, y: op.y, size: op.size, weight: 400, color: PRINT.text }, T, 'center');
-  const n = Math.round(SCALE_BAR_MM / 10);
+  paintText(ctx, { text: `${+op.len.toFixed(2)} mm`, x: op.x + op.len / 2, y: op.y, size: op.size, weight: 400, color: PRINT.text }, T, 'center');
+  const n = Math.round(op.mm / 10);
   ctx.save();
   ctx.strokeStyle = PRINT.text;
   ctx.lineWidth = Math.max(1, 0.25 * S);
@@ -844,7 +845,7 @@ export function mountFlatView(container, app) {
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !pts.size) { lastPt = null; setHover(null); } });
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !pts.size) { hoverLater.cancel(); lastPt = null; setHover(null); } });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cam.h : 1;

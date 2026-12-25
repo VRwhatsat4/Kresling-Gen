@@ -10,7 +10,8 @@
 // The plates are made for the sheet AS PRINTED: crease positions follow the
 // print scale (params.scale), so a sheet printed at 50% gets plates at 50%.
 // Ridge height, width and the corner clearance are tool sizes in mm and do not
-// scale. Ridges stop `gap` short of each end so vertices are not crushed.
+// scale. Ridges stop `gap` short of each end so vertices are not crushed; a crease too
+// short for that keeps a ridge and gets less clearance (gapReduced counts those).
 // The ridge width is limited to RIDGE_FILL x the smallest distance between
 // neighbouring parallel creases (as printed), so ridges never merge into a block.
 // Each plate also carries a low border along the sheet outline (BORDER_HEIGHT x
@@ -21,7 +22,7 @@
 // Plate frame: mm, origin at the plate corner, y up (same sense as the pattern).
 //
 //   moldLayout(pattern, params) -> {
-//     w, h, margin, scale (fraction), base, ridgeH, gap,
+//     w, h, margin, scale (fraction), base, ridgeH, gap, gapReduced,
 //     ridgeW (used), ridgeWRequested, ridgeClamped, spacing (mm as printed, or null),
 //     mountain: [{ a:[x,y], b:[x,y] }], valley: [{ a, b }],
 //     border: [{ a, b }]           the sheet outline (same on both plates), less any edge in
@@ -52,19 +53,20 @@ export function moldLayout(pattern, params) {
   const ridgeW = spacing === null ? requested : Math.min(requested, Math.max(MIN_RIDGE_W, RIDGE_FILL * spacing));
   const ridgeClamped = ridgeW < requested - 1e-9;
 
+  let gapReduced = 0;
   const shorten = (s) => {
     const A = toPlate(s.a), B = toPlate(s.b);
     const dx = B[0] - A[0], dy = B[1] - A[1];
     const L = Math.hypot(dx, dy);
-    if (L - 2 * gap < Math.max(ridgeW, 0.5)) return null;
+    const g = Math.min(gap, Math.max(0, (L - Math.max(ridgeW, 0.5)) / 2));
+    if (g < gap - 1e-9) gapReduced++;
     const ux = dx / L, uy = dy / L;
-    return { a: [A[0] + ux * gap, A[1] + uy * gap], b: [B[0] - ux * gap, B[1] - uy * gap] };
+    return { a: [A[0] + ux * g, A[1] + uy * g], b: [B[0] - ux * g, B[1] - uy * g] };
   };
   const mountain = [], valley = [];
   for (const s of pattern.segments) {
     if (s.kind === 'cut') continue;
     const r = shorten(s);
-    if (!r) continue;
     if (s.kind === 'mountain') mountain.push(r);
     else valley.push({ a: [w - r.a[0], r.a[1]], b: [w - r.b[0], r.b[1]] });
   }
@@ -87,7 +89,7 @@ export function moldLayout(pattern, params) {
   });
   return {
     w, h, margin, scale: k,
-    base: params.moldBase, ridgeH: params.ridgeH, gap,
+    base: params.moldBase, ridgeH: params.ridgeH, gap, gapReduced,
     ridgeW, ridgeWRequested: requested, ridgeClamped, spacing,
     mountain, valley,
     border, borderDropped, borderH: BORDER_HEIGHT * params.ridgeH, borderW,
@@ -107,6 +109,9 @@ export function moldNotes(layout) {
   }
   if (layout.ridgeClamped) {
     out.push(`Ridge width reduced from ${trim(layout.ridgeWRequested)} to ${trim(layout.ridgeW)} mm: neighbouring creases are only ${trim(layout.spacing)} mm apart.`);
+  }
+  if (layout.gapReduced) {
+    out.push(`Corner clearance reduced on ${layout.gapReduced} of ${layout.mountain.length + layout.valley.length} creases: they are too short for ${trim(layout.gap)} mm at each end.`);
   }
   for (const side of layout.borderDropped || []) {
     out.push(`No border ridge along the ${side} edge: the ${side} ring is only ${trim(layout.rings[side])} mm wide as printed.`);

@@ -9,13 +9,16 @@
 // store updates; a field being typed into is never overwritten.
 //
 // Pure helpers (tested in Node): formatParam(value, step), parseNumber(text),
-// stepDecimals(step), summaryRows(design), messagesOf(design), statusInfo(design).
+// stepDecimals(step), summaryRows(design), messagesOf(design), statusInfo(design),
+// tidyWindow(window), modeSwitchNote(before, after).
 
 import { el, fmt, fmtSI, storage, clamp } from '../app/util.js';
 import { STORAGE_KEY } from '../app/store.js';
 import { SCHEMA, GROUPS } from '../core/params.js';
 import { foldedHeightWindow, bistableAngleWindow } from '../core/design.js';
+import { angleWindow, foldedHeightLimit } from '../core/kresling.js';
 
+const DEG = 180 / Math.PI;
 const GROUPS_KEY = `${STORAGE_KEY}:groups`;
 const DEFAULT_OPEN = { shape: true, floors: true, sheet: true, material: false, analysis: false, fab: false };
 
@@ -112,6 +115,29 @@ export function statusInfo(design) {
   };
 }
 
+/**
+ * Limits of an open range as text shows them: rounded inwards to as few decimals
+ * as leave room for a value between them. { lo, hi, mid, digits } or null.
+ */
+export function tidyWindow(w) {
+  if (!w) return null;
+  for (let digits = 1; digits <= 6; digits++) {
+    const k = 10 ** digits;
+    const lo = Math.ceil((w.lo + 1e-9) * k) / k, hi = Math.floor((w.hi - 1e-9) * k) / k;
+    if (hi - lo > 1.5 / k) return { lo, hi, mid: Math.round(((lo + hi) / 2) * k) / k, digits };
+  }
+  return null;
+}
+
+/** What to tell the user when another design mode could not keep the tube; null when it did. */
+export function modeSwitchNote(before, after) {
+  if (!before.valid) return null;
+  const close = (key) => Math.abs(before.states[key].H - after.states[key].H) < 0.05;
+  if (after.valid && before.bistable === after.bistable && close('deployed') && (!before.bistable || close('folded'))) return null;
+  const why = before.bistable ? 'its shape is outside the limits of this mode' : 'it had one stable state, and this mode describes tubes with two';
+  return `The tube changed: ${why}. Undo brings it back.`;
+}
+
 // ── mount ──────────────────────────────────────────────────────────────────
 
 export function mountControls(container, app) {
@@ -163,7 +189,7 @@ export function mountControls(container, app) {
   const angleText = el('span', { id: 'hint-angle' });
   const centreBtn = el('button', { type: 'button', class: 'btn btn-sm', text: 'Centre in bistable window' });
   const hintAngle = el('div', { class: 'hint' }, angleText, centreBtn);
-  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;
+  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;     // winAngle: see tidyWindow
   if (byKey.has('H1')) {
     const c = byKey.get('H1');
     c.root.append(hintH1);
@@ -176,7 +202,7 @@ export function mountControls(container, app) {
   }
   centreBtn.addEventListener('click', () => {
     if (!winAngle) return;
-    store.setParams({ angle: Math.round(winAngle.mid * 10) / 10 });
+    store.setParams({ angle: winAngle.mid });
   });
 
   container.replaceChildren(summary, ...groupEls);
@@ -215,7 +241,7 @@ export function mountControls(container, app) {
       'aria-describedby': [unitId, helpId].filter(Boolean).join(' ') || undefined,
     });
     const numBox = el('span', { class: 'num-box' }, box, s.unit ? el('span', { class: 'unit', id: unitId, text: s.unit }) : null);
-    const c = { s, type: 'range', slider, box, numBox };
+    const c = { s, type: 'range', slider, box, numBox, min: s.min, max: s.max };     // min, max: see setBounds
     c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key }, head(s, id), el('div', { class: 'ctl-body' }, slider, numBox));
 
     slider.addEventListener('input', () => {
@@ -248,7 +274,12 @@ export function mountControls(container, app) {
     const id = `ctl-${s.key}`;
     const sel = el('select', { id, 'aria-describedby': s.help ? `${id}-help` : undefined },
       ...s.options.map(([value, label]) => el('option', { value: String(value), text: label })));
-    sel.addEventListener('change', () => store.setParams({ [s.key]: sel.value }));
+    sel.addEventListener('change', () => {
+      const before = store.design();
+      store.setParams({ [s.key]: sel.value });
+      const note = s.key === 'designBy' ? modeSwitchNote(before, store.design()) : null;
+      if (note) app.toast(note, 'warn');
+    });
     const c = { s, type: 'select', sel };
     c.root = el('div', { class: 'ctl ctl-inline ctl-select', 'data-key': s.key }, head(s, id), sel);
     return c;
@@ -279,11 +310,11 @@ export function mountControls(container, app) {
       syncRange(c, store.params[s.key], true);
       return;
     }
-    if (raw < s.min || raw > s.max) {
+    if (raw < c.min || raw > c.max) {
       const unit = s.unit ? (s.unit === '°' ? '°' : ` ${s.unit}`) : '';
-      app.toast(`${s.label} is limited to ${formatParam(s.min, s.step)}–${formatParam(s.max, s.step)}${unit}.`, 'warn');
+      app.toast(`${s.label} is limited to ${formatParam(c.min, s.step)}–${formatParam(c.max, s.step)}${unit}.`, 'warn');
     }
-    store.setParams({ [s.key]: clamp(raw, s.min, s.max) });
+    store.setParams({ [s.key]: clamp(raw, c.min, c.max) });
     syncRange(c, store.params[s.key], true);
   }
 
@@ -293,15 +324,24 @@ export function mountControls(container, app) {
     const base = Number.isFinite(typed) ? typed : store.params[s.key];
     const d = stepDecimals(s.step);
     let v = Math.round((base + dir * s.step * mult) / s.step) * s.step;
-    v = clamp(Number(v.toFixed(d)), s.min, s.max);
+    v = clamp(Number(v.toFixed(d)), c.min, c.max);
     editing.delete(s.key);
     store.setParams({ [s.key]: v });
     syncRange(c, store.params[s.key], true);
   }
 
   // ── sync from the store ──
+  /** Narrow a range control to the values that work with the rest of the design. */
+  function setBounds(c, min, max) {
+    if (c.min === min && c.max === max) return;
+    c.min = min; c.max = max;
+    c.slider.min = min; c.slider.max = max;
+    c.box.setAttribute('aria-valuemin', min);
+    c.box.setAttribute('aria-valuemax', max);
+  }
+
   function setPct(c, v) {
-    const { min, max } = c.s;
+    const { min, max } = c;
     const pct = max > min ? clamp(((v - min) / (max - min)) * 100, 0, 100) : 0;
     c.slider.style.setProperty('--pct', `${pct.toFixed(2)}%`);
   }
@@ -329,9 +369,39 @@ export function mountControls(container, app) {
     else if (c.box.checked !== Boolean(v)) c.box.checked = Boolean(v);
   }
 
+  /** Crease angles that give two stable states with the rest of the design; by angle, the slider covers just those. */
+  function syncAngleWindow(p) {
+    if (p.designBy === 'heights') return;
+    const byAngle = p.designBy === 'angle', R = p.dia / 2;
+    const key = `${p.designBy}|${p.n}|${p.dia}|${byAngle ? p.H1 : p.hFlat}`;
+    if (key === winAngleKey) return;
+    winAngleKey = key;
+    const w = byAngle ? angleWindow(p.n, R, p.H1) : null;
+    winAngle = tidyWindow(w ? { lo: w.lo * DEG, hi: w.hi * DEG } : bistableAngleWindow(p.n, R, p.hFlat));
+    const c = byKey.get('angle');
+    if (byAngle) setBounds(c, winAngle.lo, winAngle.hi);
+    else setBounds(c, c.s.min, c.s.max);
+  }
+
   function syncHints(p) {
-    const R = p.dia / 2;
-    if (p.designBy === 'heights') {
+    const R = p.dia / 2, d = store.design();
+    const range = () => el('span', { class: 'num', text: `${fmt(winAngle.lo, winAngle.digits)}° – ${fmt(winAngle.hi, winAngle.digits)}°` });
+    if (p.designBy === 'angle') {
+      const top = foldedHeightLimit(p.n, R, p.angle / DEG), max = byKey.get('H1').s.max;
+      const ok = top !== null && p.H1 < top;
+      hintH1.className = ok ? 'hint' : 'hint bad';
+      if (top === null) hintH1.textContent = 'No folded height works at this crease angle.';
+      else {
+        hintH1.replaceChildren(ok ? 'At this angle, both states exist for' : 'Too high for this angle: both states need', ' ',
+          el('span', { class: 'num', text: top > max ? `0 ≤ H1 ≤ ${max} mm` : `0 ≤ H1 < ${fmt(top, 2)} mm` }));
+      }
+      hintAngle.className = d.valid ? 'hint' : 'hint bad';
+      if (d.valid) {
+        angleText.replaceChildren('Deployed floor height ', el('span', { class: 'num', text: `${fmt(d.states.deployed.H, 2)} mm` }), '. Bistable for ', range());
+      } else angleText.replaceChildren('Bistable only for ', range());
+      centreBtn.hidden = d.valid;
+      centreBtn.disabled = false;
+    } else if (p.designBy === 'heights') {
       const key = `${p.n}|${p.dia}|${p.H0}`;
       if (key !== winH1Key) { winH1Key = key; winH1 = foldedHeightWindow(p.n, R, p.H0); }
       const lo = winH1.min < 1e-3 ? 0 : winH1.min;
@@ -341,14 +411,11 @@ export function mountControls(container, app) {
         ok ? 'Both states exist for' : 'Outside the window: both states need',
         ' ', el('span', { class: 'num', text: `${lo === 0 ? '0' : fmt(lo, 2)} ≤ H1 < ${fmt(p.H0, 2)} mm` }));
     } else {
-      const key = `${p.n}|${p.dia}|${p.hFlat}`;
-      if (key !== winAngleKey) { winAngleKey = key; winAngle = bistableAngleWindow(p.n, R, p.hFlat); }
+      centreBtn.hidden = false;
       if (winAngle) {
-        const inside = p.angle >= winAngle.lo - 1e-9 && p.angle <= winAngle.hi + 1e-9;
-        hintAngle.className = inside ? 'hint' : 'hint bad';
-        angleText.replaceChildren(inside ? 'Bistable for' : 'Bistable only for', ' ',
-          el('span', { class: 'num', text: `${fmt(winAngle.lo, 1)}° – ${fmt(winAngle.hi, 1)}°` }));
-        centreBtn.disabled = Math.abs(p.angle - Math.round(winAngle.mid * 10) / 10) < 1e-9;
+        hintAngle.className = d.bistable ? 'hint' : 'hint bad';
+        angleText.replaceChildren(d.bistable ? 'Bistable for ' : 'Bistable only for ', range());
+        centreBtn.disabled = Math.abs(p.angle - winAngle.mid) < 1e-9;
       } else {
         hintAngle.className = 'hint bad';
         angleText.textContent = 'No crease angle gives two stable states at this strip height and diameter.';
@@ -375,6 +442,7 @@ export function mountControls(container, app) {
 
   function sync() {
     const p = store.params;
+    syncAngleWindow(p);                 // before the values: it sets the angle slider's ends
     for (const c of controls) syncControl(c, p);
     syncHints(p);
     syncSummary();

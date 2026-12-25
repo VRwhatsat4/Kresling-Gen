@@ -28,22 +28,22 @@ export const PAGES = {
 // when: optional (params) => boolean, hides the control when false
 export const SCHEMA = [
   // ── Shape ──
-  { key: 'designBy', group: 'shape', type: 'select', label: 'Design by', default: 'heights',
-    options: [['heights', 'Folded heights'], ['flat', 'Flat pattern']],
-    help: 'Folded heights: give the two stable heights of a floor. Flat pattern: give the strip height and crease angle as drawn.' },
+  { key: 'designBy', group: 'shape', type: 'select', label: 'Design by', default: 'angle',
+    options: [['angle', 'Crease angle'], ['heights', 'Folded heights'], ['flat', 'Flat pattern']],
+    help: 'Crease angle: give the angle and the folded height of a floor; the deployed height follows. Folded heights: give the two stable heights of a floor. Flat pattern: give the strip height and crease angle as drawn.' },
   { key: 'n', group: 'shape', type: 'range', label: 'Sides', unit: '', min: 3, max: 20, step: 1, default: 6,
     help: 'Number of polygon sides (panels around the tube).' },
   { key: 'dia', group: 'shape', type: 'range', label: 'Diameter', unit: 'mm', min: 10, max: 250, step: 0.5, default: 40,
     help: 'Diameter of the circle through the polygon corners.' },
+  { key: 'angle', group: 'shape', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
+    when: (p) => p.designBy !== 'heights',
+    help: 'Angle between a polygon fold and the short (mountain) diagonal, as drawn. 90° is vertical; above 90° gives the classic Kresling.' },
   { key: 'H0', group: 'shape', type: 'range', label: 'Deployed floor height', unit: 'mm', min: 2, max: 150, step: 0.1, default: 24,
     when: (p) => p.designBy === 'heights', help: 'Height of one floor in the open (deployed) stable state.' },
   { key: 'H1', group: 'shape', type: 'range', label: 'Folded floor height', unit: 'mm', min: 0, max: 100, step: 0.1, default: 8,
-    when: (p) => p.designBy === 'heights', help: 'Height of one floor in the collapsed stable state. 0 = folds completely flat.' },
+    when: (p) => p.designBy !== 'flat', help: 'Height of one floor in the collapsed stable state. 0 = folds completely flat.' },
   { key: 'hFlat', group: 'shape', type: 'range', label: 'Strip height', unit: 'mm', min: 1, max: 200, step: 0.1, default: 26,
     when: (p) => p.designBy === 'flat', help: 'Height of one floor strip on the flat sheet.' },
-  { key: 'angle', group: 'shape', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
-    when: (p) => p.designBy === 'flat',
-    help: 'Angle between a polygon fold and the short (mountain) diagonal, as drawn. 90° is vertical; above 90° gives the classic Kresling.' },
   { key: 'chir', group: 'shape', type: 'select', label: 'Handedness', default: 1,
     options: [[1, 'Right-handed'], [-1, 'Left-handed']], help: 'Mirror image of the pattern.' },
 
@@ -123,13 +123,13 @@ export const GROUPS = [
 export const DEFAULTS = Object.freeze(Object.fromEntries(SCHEMA.map((s) => [s.key, s.default])));
 
 export const PRESETS = {
-  classic6: { label: 'Bistable hexagon', params: { designBy: 'heights', n: 6, dia: 40, H0: 24, H1: 8, floors: 6, stack: 1 } },
-  flatfold6: { label: 'Flat-folding hexagon', params: { designBy: 'heights', n: 6, dia: 40, H0: 26, H1: 0, floors: 6, stack: 1 } },
-  tower8: { label: 'Octagon tower (2 × 7 floors)', params: { designBy: 'heights', n: 8, dia: 44, H0: 20, H1: 6, floors: 7, stack: 2 } },
-  compact5: { label: 'Compact pentagon', params: { designBy: 'heights', n: 5, dia: 30, H0: 16, H1: 5, floors: 4, stack: 1 } },
-  disc12: { label: 'Wide 12-gon disc', params: { designBy: 'heights', n: 12, dia: 90, H0: 14, H1: 3, floors: 3, stack: 1, page: 'A3' } },
+  classic6: { label: 'Bistable hexagon', params: { designBy: 'angle', n: 6, dia: 40, angle: 108.29, H1: 8, floors: 6, stack: 1 } },
+  flatfold6: { label: 'Flat-folding hexagon', params: { designBy: 'angle', n: 6, dia: 40, angle: 105.4, H1: 0, floors: 6, stack: 1 } },
+  tower8: { label: 'Octagon tower (2 × 7 floors)', params: { designBy: 'angle', n: 8, dia: 44, angle: 117.21, H1: 6, floors: 7, stack: 2 } },
+  compact5: { label: 'Compact pentagon', params: { designBy: 'angle', n: 5, dia: 30, angle: 107.06, H1: 5, floors: 4, stack: 1 } },
+  disc12: { label: 'Wide 12-gon disc', params: { designBy: 'angle', n: 12, dia: 90, angle: 126.75, H1: 3, floors: 3, stack: 1, page: 'A3' } },
   antiprism: { label: 'Monostable (crease angle < 90°)', params: { designBy: 'flat', n: 6, dia: 40, hFlat: 30, angle: 80, floors: 5, stack: 1 } },
-  kapton: { label: 'Kapton film spring', params: { designBy: 'heights', n: 6, dia: 30, H0: 18, H1: 7, floors: 5, stack: 1,
+  kapton: { label: 'Kapton film spring', params: { designBy: 'angle', n: 6, dia: 30, angle: 108.46, H1: 7, floors: 5, stack: 1,
     material: 'kapton', thick: 50, E: 2.5, nu: 0.34, rho: 1.42, strainMax: 3, hingeW: 1 } },
 };
 
@@ -169,7 +169,7 @@ export function normalizeParams(input = {}) {
   const out = {};
   for (const s of SCHEMA) {
     let v = src[s.key];
-    if (v === undefined || v === null || v === '') v = s.default;
+    if (v === undefined || v === null || v === '' || typeof v === 'object') v = s.default;
     if (s.type === 'range') {
       v = Number(v);
       if (!Number.isFinite(v)) v = s.default;

@@ -16,20 +16,21 @@ import { normalizeParams, schemaFor } from '../core/params.js';
 import { computeDesign } from '../core/design.js';
 import { buildPattern } from '../core/pattern.js';
 import { layoutPattern } from '../core/layout.js';
-import { energyAnalysisWith, strainCheckOf } from './analysis.js';
+import { energyAnalysisWith, strainCheckOf, QUICK } from './analysis.js';
 import { bucklingFrom } from './buckling.js';
 
+const ALL_MODES = ['angle', 'heights', 'flat'];
 const AXIS_KEYS = [
-  ['n', ['heights', 'flat']],
-  ['dia', ['heights', 'flat']],
+  ['n', ALL_MODES],
+  ['dia', ALL_MODES],
+  ['angle', ['angle', 'flat']],
   ['H0', ['heights']],
-  ['H1', ['heights']],
+  ['H1', ['angle', 'heights']],
   ['hFlat', ['flat']],
-  ['angle', ['flat']],
-  ['floors', ['heights', 'flat']],
-  ['thick', ['heights', 'flat']],
-  ['hingeW', ['heights', 'flat']],
-  ['restPct', ['heights', 'flat']],
+  ['floors', ALL_MODES],
+  ['thick', ALL_MODES],
+  ['hingeW', ALL_MODES],
+  ['restPct', ALL_MODES],
 ];
 
 // Width the explorer's default window is based on (15 % of it either side of the
@@ -59,7 +60,7 @@ export function evaluateDesign(params, req = {}) {
       safety: null, peakStrain: null, meets: { bistable: false, buckling: false, fits: false, strain: false }, score: 0, total,
     };
   }
-  const en = energyAnalysisWith(d, { samples: 81, scan: 36 });
+  const en = energyAnalysisWith(d, QUICK);
   const bistable = Boolean(en.ok && en.bistable);
   const snapP = bistable && en.snapForce ? en.snapForce.P : null;
   const barrier = bistable ? en.barrierFromDeployed : null;

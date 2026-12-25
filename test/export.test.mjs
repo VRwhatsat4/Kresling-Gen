@@ -13,11 +13,13 @@ import { patternPDF, pdfString } from '../js/export/pdf.js';
 import { patternDXF } from '../js/export/dxf.js';
 import { patternPNG, pngSetDpi } from '../js/export/png.js';
 import { designFile, readDesignFile, fromCreaseGen } from '../js/export/json.js';
+import { tubeMesh } from '../js/export/stl.js';
 import { crc32 } from '../js/export/zip.js';
 import { assemblyNotes, svgNames } from '../js/ui/actions.js';
 import { test, ok, near, eq, run } from './harness.mjs';
 
-const P = (over = {}) => normalizeParams({ ...DEFAULTS, ...migrateParams(over) });   // `ext`: both end rings
+// a design that names its deployed height is given by the two floor heights; `ext`: both end rings
+const P = (over = {}) => normalizeParams({ ...DEFAULTS, ...('H0' in over ? { designBy: 'heights' } : {}), ...migrateParams(over) });
 function setup(over = {}) {
   const params = P(over);
   const design = computeDesign(params);
@@ -575,6 +577,7 @@ test('json: bare params, normalisation, BOM and bytes', () => {
   ok(r.ok, r.error);
   eq(r.params.n, 20, 'clamped'); eq(r.params.dia, 55, 'coerced'); eq(r.params.chir, -1, 'select coerced'); eq(r.params.floors, 4, 'rounded');
   eq(r.params.H0, DEFAULTS.H0, 'defaults filled');
+  eq(r.params.designBy, 'heights', 'a file from before the design modes had a new default: ');
   eq(r.ignored.join(','), 'extra');
   const file = designFile(P({ n: 7 }));
   eq(readDesignFile(`﻿${file}`).params.n, 7, 'byte-order mark');
@@ -976,6 +979,32 @@ test('every preset exports valid SVG, PDF and DXF (fit, tiled, mirrored, custom 
       eq(recs.filter((r) => r.type === 'LINE').length, c.pattern.segments.length, `${label} DXF lines`);
     }
   }
+});
+
+test('the note and the README name the length the scale bar really has', () => {
+  const cases = {
+    'side box too narrow for 50 mm at 130%': { n: 3, dia: 25, floors: 10, H0: 12, H1: 4, orient: 'landscape', scale: 130 },
+    'default': {}, '200%': { scale: 200 }, 'wide margins on A5': { page: 'A5', margin: 40, scale: 200 },
+  };
+  for (const [name, over] of Object.entries(cases)) {
+    const c = setup(over);
+    const svg = needsInfoPage(c.layout) ? sceneSVG(infoScene(c.design, c.pattern, c.layout)) : patternSVG(c.design, c.pattern, c.layout);
+    const [x1, , x2] = lineCoords(byId(parseXML(svg), 'scale-bar'));
+    const said = `${(x2 - x1).toFixed(1)} mm`;
+    const note = infoLines(c.design, c.pattern, c.layout).find((l) => /The bar should measure/.test(l.text)).text;
+    ok(note.includes(`measure ${said}`), `${name}: the bar is ${said}, the note says: ${note}`);
+    const readme = assemblyNotes(c.design, c.pattern, c.layout);
+    ok(readme.includes(`scale bar must measure ${said}`), `${name}: README, bar ${said}`);
+  }
+});
+
+test('pack README states the wall the tube STL has', () => {
+  const thin = setup({ dia: 10, H0: 6, H1: 2, wall: 3 });
+  const readme = assemblyNotes(thin.design, thin.pattern, thin.layout);
+  const row = readme.split('\n').find((l) => l.includes('tube.stl'));
+  const { wall } = tubeMesh(thin.design);
+  ok(wall < 3 && row.includes(`wall ${+wall.toFixed(2)} mm`), row);
+  ok(/Tube: Wall reduced from 3 to /.test(readme), readme);
 });
 
 await run();

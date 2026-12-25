@@ -13,7 +13,7 @@
 // (stiff panels on monostable designs produce such artefacts).
 //
 //   energyAnalysis(design) -> EnergyResult (docs/ARCHITECTURE.md §5)              memoised
-//   energyAnalysisWith(design, { samples = 241, scan = 72, hinges = true })
+//   energyAnalysisWith(design, { samples = 241, scan = 120, hinges = true })
 //       -> EnergyResult, not memoised (coarser paths for sweeps and the
 //          explorer; hinges: false leaves only the membranes)
 //   phiAtHeightFn(design) -> (H) => phi, or null when invalid          memoised
@@ -89,16 +89,17 @@ function errorReason(e) {
   return `The mechanics model failed for this design (${e && e.message ? e.message : e}).`;
 }
 
+/** Resolution for many designs at a time (explorer, thickness sweep). */
+export const QUICK = { samples: 81, scan: 36 };
+
 /** Energy path with chosen resolution; see the header for the result. */
-export function energyAnalysisWith(design, { samples = 241, scan = 72, hinges = true } = {}) {
+export function energyAnalysisWith(design, { samples = 241, scan = 120, hinges = true } = {}) {
   const bad = invalidResult(design);
   if (bad) return bad;
   try {
     const model = floorModel(design, { hinges });
-    const { deployed, folded } = design.states;
-    const Hmax = HMAX_FACTOR * deployed.H;
-    const rigid = folded.ok ? [deployed, folded] : [deployed];
-    const path = energyPath(model, rigid, { Hmin: 0, Hmax, samples: Math.max(3, samples | 0), scan: Math.max(4, scan | 0) });
+    const Hmax = HMAX_FACTOR * design.states.deployed.H;
+    const path = energyPath(model, { Hmin: 0, Hmax, samples: Math.max(3, samples | 0), scan: Math.max(4, scan | 0) });
     const strain = path.H.map((H, k) => peakPanelStrain(model, H, path.phi[k]));
     const limit = design.params.strainMax / 100;
     let wells = path;

@@ -16,7 +16,7 @@
 // material's values (as picking it in the sidebar does).
 // Pure module: no DOM access (location is passed in).
 
-import { SCHEMA, RENAMED_KEYS, normalizeParams, materialFields } from '../core/params.js';
+import { SCHEMA, RENAMED_KEYS, normalizeParams, migrateParams, materialFields } from '../core/params.js';
 
 export const LIVE_URL = 'https://kreslinggen.vercel.app/';
 export const LINK_VERSION = '1';
@@ -49,6 +49,9 @@ export function shareHash(params) {
     const base = key in LINK_BASE ? LINK_BASE[key] : SCHEMA.find((s) => s.key === key).default;
     if (!same(p[key], base)) q.set(key, typeof p[key] === 'boolean' ? (p[key] ? '1' : '0') : String(p[key]));
   }
+  // a link with a material but none of its values means that material's own values
+  const own = materialFields(p.material);
+  if (q.has('material') && !MATERIAL_VALUES.some((k) => q.has(k)) && MATERIAL_VALUES.some((k) => k in own && !same(own[k], p[k]))) q.set('thick', String(p.thick));
   return `#${q.toString()}`;
 }
 
@@ -82,5 +85,5 @@ export function readShareHash(hash) {
     else ignored.push(key);
   }
   if ('material' in raw && !MATERIAL_VALUES.some((k) => k in raw)) Object.assign(raw, materialFields(raw.material));
-  return { ok: true, params: normalizeParams({ ...LINK_BASE, ...raw }), ignored };
+  return { ok: true, params: normalizeParams({ ...LINK_BASE, ...migrateParams(raw) }), ignored };
 }

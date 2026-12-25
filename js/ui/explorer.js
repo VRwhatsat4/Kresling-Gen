@@ -50,6 +50,40 @@ function values(axis, min, max, steps) {
   return out;
 }
 
+// A scan: { xs, ys, cells, xKey, yKey, base (the params it started from), req, stale, said }.
+// It keeps its own axes: the form may show others by the time a cell is computed or clicked.
+
+/** Params of cell i (rows of xs, one row per y). */
+export function scanCell(scan, i) {
+  const { xs, ys, xKey, yKey, base } = scan;
+  return { ...base, [xKey]: xs[i % xs.length], [yKey]: ys[Math.floor(i / xs.length)] };
+}
+
+/** True when the design or the requirements differ in something the scan did not vary. */
+export function scanStale(scan, params, req) {
+  const { base, xKey, yKey } = scan;
+  return Object.keys(base).some((k) => k !== xKey && k !== yKey && base[k] !== params[k])
+    || Object.keys(req).some((k) => req[k] !== scan.req[k]);
+}
+
+/**
+ * What loading a cell changes: the two scanned values, or the whole design when the
+ * shape is now given in another way ("Design by"), where those two alone mean something else.
+ */
+export function cellLoad(scan, params, xv, yv) {
+  const values = { [scan.xKey]: xv, [scan.yKey]: yv };
+  if (params.designBy === scan.base.designBy) return { replace: false, params: values };
+  return { replace: true, params: { ...scan.base, ...values } };
+}
+
+/** Number typed into a box; null when it is empty or no number. */
+export function boxNumber(text) {
+  const t = String(text).trim();
+  return t !== '' && Number.isFinite(Number(t)) ? Number(t) : null;
+}
+
+const STALE_TEXT = 'The design changed since this scan. Run it again to update.';
+
 export function mountExplorer(container, app) {
   const { store } = app;
   let active = false;
@@ -64,7 +98,8 @@ export function mountExplorer(container, app) {
     safety: Number.isFinite(saved.safety) ? saved.safety : null,
     metric: saved.metric || 'score',
   };
-  let result = null;        // { xs, ys, cells, xKey, yKey, stale, base }
+  let result = null;        // the scan on screen
+  const ran = {};           // ranges of the scans run in this visit
   let job = null;
   let hover = null;
 
@@ -73,8 +108,8 @@ export function mountExplorer(container, app) {
   const axisOf = (key) => EXPLORE_AXES.find((a) => a.key === key);
   function rangeOf(key) {
     const ax = axisOf(key);
-    if (!state.ranges[key]) state.ranges[key] = axisDefault(ax, store.params[key]);
-    return state.ranges[key];
+    // set by hand, else as last run, else around the current design
+    return state.ranges[key] || ran[key] || axisDefault(ax, store.params[key]);
   }
 
   // ── form ──
@@ -86,12 +121,13 @@ export function mountExplorer(container, app) {
     const steps = el('input', { type: 'number', id: `ex-${which}-steps`, 'aria-label': 'Steps', min: '1', max: String(MAX_STEPS), step: '1' });
     sel.addEventListener('change', () => { state[which] = sel.value; syncForm(); persist(); });
     const commit = () => {
-      const r = rangeOf(state[which]);
+      const r = { ...rangeOf(state[which]) };
       const ax = axisOf(state[which]);
-      const a = Number(min.value), b = Number(max.value), s = Number(steps.value);
-      if (Number.isFinite(a)) r.min = clamp(a, ax.min, ax.max);
-      if (Number.isFinite(b)) r.max = clamp(b, ax.min, ax.max);
-      if (Number.isFinite(s)) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      const a = boxNumber(min.value), b = boxNumber(max.value), s = boxNumber(steps.value);
+      if (a !== null) r.min = clamp(a, ax.min, ax.max);
+      if (b !== null) r.max = clamp(b, ax.min, ax.max);
+      if (s !== null) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      state.ranges[state[which]] = r;
       syncForm(); persist();
     };
     for (const inp of [min, max, steps]) inp.addEventListener('change', commit);
@@ -108,12 +144,16 @@ export function mountExplorer(container, app) {
   const reqInputs = {};
   for (const [key, label] of REQS) {
     const cb = el('input', { type: 'checkbox', id: `ex-req-${key}` });
-    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); markStale(); });
+    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); syncForm(); checkStale(); });
     reqInputs[key] = cb;
     reqBox.append(el('label', { class: 'ex-check', for: cb.id }, cb, label));
   }
   const sfInput = el('input', { type: 'number', id: 'ex-safety', min: '1', max: '10', step: '0.1', 'aria-label': 'Required safety factor' });
-  sfInput.addEventListener('change', () => { const v = Number(sfInput.value); state.safety = Number.isFinite(v) ? clamp(v, 1, 10) : null; persist(); markStale(); });
+  sfInput.addEventListener('change', () => {
+    const v = boxNumber(sfInput.value);                  // emptied: the design's own factor
+    state.safety = v === null ? null : clamp(v, 1, 10);
+    persist(); syncForm(); checkStale();
+  });
   reqBox.append(el('div', { class: 'ex-sf' }, el('label', { for: 'ex-safety', class: 'muted', text: 'Safety factor ×' }), sfInput));
 
   const metricSel = el('select', { id: 'ex-metric', 'aria-label': 'Colour cells by' }, ...METRICS.map(([v, t]) => el('option', { value: v, text: t })));
@@ -171,8 +211,12 @@ export function mountExplorer(container, app) {
     summary.textContent = `Everything else comes from the current design: n = ${p.n}, Ø ${p.dia} mm, ${p.floors * p.stack} floors, ${p.thick} µm ${p.material === 'custom' ? 'custom sheet' : 'sheet'}.`;
   }
 
-  function markStale() {
-    if (result && !result.stale) { result.stale = true; status.textContent = 'The design changed since this scan. Run it again to update.'; draw(); }
+  const reqNow = () => ({ ...state.req, safety: state.safety ?? store.params.safety });
+  function checkStale() {
+    if (!result) return;
+    result.stale = scanStale(result, store.params, reqNow());
+    if (!job) status.textContent = result.stale ? STALE_TEXT : result.said;
+    draw();
   }
 
   function run() {
@@ -181,10 +225,14 @@ export function mountExplorer(container, app) {
     const rx = rangeOf(state.x), ry = rangeOf(state.y);
     const xs = values(xAx, Math.min(rx.min, rx.max), Math.max(rx.min, rx.max), rx.steps);
     const ys = values(yAx, Math.min(ry.min, ry.max), Math.max(ry.min, ry.max), ry.steps);
+    ran[state.x] = rx; ran[state.y] = ry;
     const base = { ...store.params };
-    const req = { ...state.req, safety: state.safety ?? base.safety };
+    const req = reqNow();
     const cells = new Array(xs.length * ys.length).fill(null);
-    result = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, base, req };
+    const scan = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, said: '', base, req };
+    result = scan;
+    hover = null; tip.hidden = true;
+    list.replaceChildren();                              // rows of the scan before belong to other axes
     job = { i: 0, cancelled: false, t0: performance.now() };
     runBtn.disabled = true; cancelBtn.hidden = false; progress.hidden = false;
     empty.hidden = true;
@@ -195,9 +243,8 @@ export function mountExplorer(container, app) {
       const until = performance.now() + 10;
       while (job.i < total && performance.now() < until) {
         const i = job.i++;
-        const xi = i % xs.length, yi = Math.floor(i / xs.length);
         try {
-          cells[i] = evaluateDesign({ ...base, [state.x]: xs[xi], [state.y]: ys[yi] }, req);
+          cells[i] = evaluateDesign(scanCell(scan, i), req);
         } catch (e) {
           cells[i] = { valid: false, status: 'invalid', reason: String(e && e.message ? e.message : e), meets: {}, score: 0, total: 0 };
         }
@@ -218,8 +265,8 @@ export function mountExplorer(container, app) {
     job = null;
     runBtn.disabled = false; cancelBtn.hidden = true; progress.hidden = true;
     const ok = result ? result.cells.filter((c) => c && c.valid && c.score === c.total && c.total > 0).length : 0;
-    status.textContent = msg || `${result.cells.length} designs in ${secs} s · ${ok} meet every requirement.`;
-    draw();
+    result.said = msg || `${result.cells.length} designs in ${secs} s · ${ok} meet every requirement.`;
+    checkStale();
     renderList();
   }
 
@@ -244,7 +291,9 @@ export function mountExplorer(container, app) {
     const { xs, ys, cells } = result;
     const mono = cssVar('--font-mono');
     ctx.font = `10.5px ${mono}`;
-    const left = 52, bottom = 36, top = 10, right = 12;
+    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
+    // room for the numbers next to the upright axis label
+    const left = Math.max(52, 26 + Math.max(...yt.map((v) => ctx.measureText(tickFormat(v)).width))), bottom = 36, top = 10, right = 12;
     const pw = Math.max(20, w - left - right), ph = Math.max(20, h - top - bottom);
     const cw = pw / xs.length, ch = ph / ys.length;
     geo = { left, top, cw, ch, pw, ph };
@@ -303,7 +352,6 @@ export function mountExplorer(container, app) {
     ctx.fillStyle = cssVar('--ink-3');
     ctx.fillText(xAx.unit ? `${xAx.label} (${xAx.unit})` : xAx.label, left + pw / 2, top + ph + 19);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = cssVar('--ink-2');
-    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
     for (const v of yt) {
       const py = ys.length > 1 ? top + ph - (((v - ys[0]) / (ys[ys.length - 1] - ys[0])) * (ph - ch) + ch / 2) : top + ph / 2;
       ctx.fillText(tickFormat(v), left - 6, py);
@@ -352,7 +400,7 @@ export function mountExplorer(container, app) {
     draw();
   });
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; draw(); });
+  canvas.addEventListener('pointerleave', () => { onMove.cancel(); hover = null; tip.hidden = true; draw(); });
   canvas.addEventListener('click', (ev) => {
     const at = cellAt(ev);
     if (!at || !at.c) return;
@@ -361,7 +409,8 @@ export function mountExplorer(container, app) {
 
   function load(xv, yv, c) {
     const xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
-    store.setParams({ [result.xKey]: xv, [result.yKey]: yv });
+    const go = cellLoad(result, store.params, xv, yv);
+    if (go.replace) store.load(go.params); else store.setParams(go.params);
     app.toast(`Loaded ${xAx.label.toLowerCase()} ${xv}${xAx.unit ? ` ${xAx.unit}` : ''}, ${yAx.label.toLowerCase()} ${yv}${yAx.unit ? ` ${yAx.unit}` : ''}.${c && !c.valid ? ' That design is invalid.' : ''}`, c && c.valid ? 'ok' : 'warn');
   }
 
@@ -394,8 +443,7 @@ export function mountExplorer(container, app) {
       if (!change) return;
       if (change.kind === 'params') {
         syncForm();
-        if (result && change.keys.some((k) => k !== result.xKey && k !== result.yKey)) markStale();
-        else draw();
+        if (result) checkStale(); else draw();
       } else if (change.kind === 'theme') draw();
     },
     resize() { if (active) draw(); },

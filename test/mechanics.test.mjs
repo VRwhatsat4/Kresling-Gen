@@ -47,6 +47,51 @@ test('buckling-capped CST equals plain CST in tension and is softer in compressi
   ok(capped.energy(shrink) > 0, 'but not free');
 });
 
+// ── thin panels: compression stops at the buckling STRESS ──
+const THIN = { E: 3500, nu: 0.3, t: 0.1 }, EPS = 2e-4, REST = [20, 25, 30];
+// side lengths of the panel REST under the Green strains ex (along its first side) and ey (across it)
+function strained(ex, ey) {
+  const [l0, l1, l2] = REST, cx = (l0 * l0 + l2 * l2 - l1 * l1) / (2 * l0), cy = Math.sqrt(l2 * l2 - cx * cx);
+  return [[l0, 0], [cx - l0, cy], [cx, cy]].map(([x, y]) => Math.sqrt(x * x + y * y + 2 * (ex * x * x + ey * y * y)));
+}
+const thinPanel = makeCST(REST, THIN, EPS), plainPanel = makeCST(REST, THIN);
+const volume = THIN.t * thinPanel.area;
+/** Stresses (MPa) in the two directions: slope of the stored energy. */
+function stresses(cst, ex, ey) {
+  const d = 1e-8;
+  return [(cst.energy(strained(ex + d, ey)) - cst.energy(strained(ex - d, ey))) / (2 * d * volume),
+    (cst.energy(strained(ex, ey + d)) - cst.energy(strained(ex, ey - d))) / (2 * d * volume)];
+}
+
+test('a thin panel pulled one way stores the energy of plain tension', () => {
+  const e = 0.01;                                              // narrows by nu x e, far more than EPS
+  near(thinPanel.energy(strained(e, -THIN.nu * e)) / (0.5 * THIN.E * e * e * volume), 1, 1e-6);
+});
+
+test('no direction of a thin panel carries more compression than its buckling stress', () => {
+  const limit = THIN.E * EPS;
+  let capped = 0, elastic = 0;
+  for (let k = 0; k < 400; k++) {
+    const span = k % 2 ? 0.01 : 6e-4, ex = span * (2 * rnd() - 1), ey = span * (2 * rnd() - 1);
+    const s = stresses(thinPanel, ex, ey), p = stresses(plainPanel, ex, ey);
+    ok(Math.min(...s) >= -limit * (1 + 1e-4), `strain ${ex.toExponential(2)}, ${ey.toExponential(2)}: ${Math.min(...s).toFixed(3)} MPa, limit ${limit} MPa`);
+    if (Math.min(...p) > -limit) {
+      near(thinPanel.energy(strained(ex, ey)), plainPanel.energy(strained(ex, ey)), 1e-9, 'below the limit it is a plain panel');
+      elastic++;
+    } else { near(Math.min(...s), -limit, 1e-4 * limit, 'beyond it the stress stays there'); capped++; }
+  }
+  ok(capped > 50 && elastic > 50, `${capped} capped, ${elastic} elastic`);
+});
+
+test('the stress of a thin panel has no jumps', () => {
+  const stiffest = THIN.E / (1 - THIN.nu);
+  for (let k = 0; k < 300; k++) {
+    const a = [6e-4 * (2 * rnd() - 1), 6e-4 * (2 * rnd() - 1)], b = a.map((x) => x + 2e-5 * (2 * rnd() - 1));
+    const s = stresses(thinPanel, ...a), q = stresses(thinPanel, ...b);
+    ok(Math.hypot(s[0] - q[0], s[1] - q[1]) <= 1.001 * stiffest * Math.hypot(a[0] - b[0], a[1] - b[1]) + 1e-5, `between ${a} and ${b}`);
+  }
+});
+
 test('pose energy is zero at the rigid deployed state and K is symmetric positive definite', () => {
   const d = computeDesign(normalizeParams(DEFAULTS));
   const m = makeFloorModel({ n: d.n, R: d.R, s: d.strip.s, h: d.strip.h }, d.material, { stacking: d.stacking, panel: 'thin' });

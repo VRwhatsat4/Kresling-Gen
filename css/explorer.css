@@ -13,7 +13,7 @@
   padding: 12px 16px 16px;
 }
 @media (max-width: 899.98px) {
-  .ex-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .ex-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 .ex-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }

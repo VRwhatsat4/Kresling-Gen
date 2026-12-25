@@ -18,3 +18,9 @@ Operations:
    pages: module-rules, snap-energy-model, vibration-and-buckling; flagged: Node 23 here, Node 20 in the README
 ## [2026-12-23] ingest | Round end rings: working session, 2026-12-23
    pages: round-end-rings, tube-stl-shell, tube-3d-view, paper-tube-vs-printed-tube
+## [2026-12-25] ingest | Design by crease angle: window formulas and rounding lesson
+   pages: rigid-fold-geometry, snap-energy-model
+## [2026-12-25] ingest | Bug fixes after the review: buckling coupling, twist search, thin STL walls
+   pages: vibration-and-buckling, snap-energy-model, tube-stl-shell
+## [2026-12-25] ingest | Thin panels: buckling stress cap instead of strain cap
+   pages: snap-energy-model, vibration-and-buckling

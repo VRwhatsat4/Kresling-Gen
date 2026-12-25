@@ -39,10 +39,16 @@ export function wrapAngle(x) {
  * current sides cur = [AB, BC, CA].
  *
  * epsCr (optional): compressive buckling strain of the panel. A thin panel
- * cannot carry more compression than its plate-buckling stress; past that it
- * wrinkles and carries a constant stress. With epsCr set, each principal
- * strain below -epsCr is capped and the extra shortening costs only that
- * plateau stress (energy stays C1). Without it the panel is a plain
+ * cannot carry more compression than its plate-buckling stress E epsCr; past
+ * that it wrinkles and carries just that stress. So the cap is on each principal
+ * STRESS: pulled one way, a panel narrows by nu x the stretch without any
+ * compression, and must not be charged for it. With S = (1 - nu^2) epsCr and
+ * principal strains e1 >= e2:
+ *   e2 >= -S - nu e1              no wrinkles: the plain membrane
+ *   below, e1 >= -(1 - nu) epsCr  wrinkled across e2: energy of the panel at
+ *                                 e2 = -S - nu e1 plus the plateau stress x the rest
+ *   below both                    wrinkled both ways
+ * Energy and stress are continuous. Without epsCr the panel is a plain
  * St Venant–Kirchhoff membrane: an upper bound that ignores buckling.
  */
 export function makeCST(rest, { E, nu, t }, epsCr = null) {
@@ -54,6 +60,8 @@ export function makeCST(rest, { E, nu, t }, epsCr = null) {
   const Minv = inv3(edges.map(([x, y]) => [x * x, y * y, 2 * x * y]));
   const k = (E * t * area) / (2 * (1 - nu * nu));
   const r2 = [l0 * l0, l1 * l1, l2 * l2];
+  const S = (1 - nu * nu) * epsCr, both = -(1 - nu) * epsCr;      // used with epsCr only
+  const plain = (x, y) => x * x + y * y + 2 * nu * x * y;
   function strain(cur) {
     const d0 = (cur[0] * cur[0] - r2[0]) / 2, d1 = (cur[1] * cur[1] - r2[1]) / 2, d2 = (cur[2] * cur[2] - r2[2]) / 2;
     return [
@@ -70,11 +78,12 @@ export function makeCST(rest, { E, nu, t }, epsCr = null) {
     }
     const m = (gxx + gyy) / 2, r = Math.hypot((gxx - gyy) / 2, gxy);
     const e1 = m + r, e2 = m - r;
-    const c1 = Math.max(e1, -epsCr), c2 = Math.max(e2, -epsCr);
-    const x1 = Math.max(0, -e1 - epsCr), x2 = Math.max(0, -e2 - epsCr);
-    return k * (c1 * c1 + c2 * c2 + 2 * nu * c1 * c2 + 2 * epsCr * (x1 + x2));
+    const edge = -S - nu * e1;                    // e2 at which wrinkling starts
+    if (e2 >= edge) return k * plain(e1, e2);
+    if (e1 >= both) return k * (plain(e1, edge) + 2 * S * (edge - e2));
+    return k * (plain(both, both) + 2 * S * (2 * both - e1 - e2));
   }
-  /** Most compressive principal membrane stress (MPa, negative = compression). */
+  /** Most compressive principal membrane stress (MPa, negative = compression), as if nothing wrinkled. */
   function minPrincipalStress(cur) {
     const [gxx, gyy, gxy] = strain(cur);
     const f = E / (1 - nu * nu);
@@ -144,15 +153,22 @@ export function makeFloorModel(geo, mat, opts = {}) {
 /** Fold angles (rad, + mountain) of the three crease families in the symmetric state (H, phi). */
 export function foldAnglesSym(model, H, phi) {
   const { n, R, stacking } = model;
-  const P = (i) => ringVertex(R, n, i, 0, 0);
-  const Q = (i) => ringVertex(R, n, i, H, phi);
-  const long = foldAngle(P(0), Q(0), Q(-1), P(1));
-  const short = foldAngle(P(0), Q(-1), P(-1), Q(0));
+  const ca = Math.cos(TAU / n), sa = Math.sin(TAU / n), cp = Math.cos(phi), sp = Math.sin(phi);
+  // Flat on itself a crease is folded by 180 deg, and rounding would pick +180 or
+  // -180; a hair above, the sign is the one the crease has on its way down.
+  H = Math.max(H, 1e-6 * R);
+  // corners -1, 0, 1 of the lower ring (P) and of the upper one (Q), turned by phi
+  const Pm = [R * ca, -R * sa, 0], P0 = [R, 0, 0], P1 = [R * ca, R * sa, 0];
+  const Q0 = [R * cp, R * sp, H];
+  const Qm = [R * (cp * ca + sp * sa), R * (sp * ca - cp * sa), H];
+  const Q1 = [R * (cp * ca - sp * sa), R * (sp * ca + cp * sa), H];
+  const long = foldAngle(P0, Q0, Qm, P1);
+  const short = foldAngle(P0, Qm, Pm, Q0);
   // ring Q: lower triangle (P1, Q1, Q0); upper triangle depends on stacking
   const S = stacking === 'helical'
-    ? ringVertex(R, n, 0, 2 * H, 2 * phi)        // (Q0, Q1, S0) of a same-handed floor
-    : ringVertex(R, n, 1, 2 * H, 0);             // (Q0, Q1, S1) of the mirrored floor
-  const ring = foldAngle(Q(0), Q(1), S, P(1));
+    ? [R * (cp * cp - sp * sp), 2 * R * sp * cp, 2 * H]   // (Q0, Q1, S0) of a same-handed floor
+    : [R * ca, R * sa, 2 * H];                            // (Q0, Q1, S1) of the mirrored floor
+  const ring = foldAngle(Q0, Q1, S, P1);
   return { long, short, ring };
 }
 
@@ -178,7 +194,7 @@ export function floorEnergy(model, H, phi) {
   return { total: membrane + hinge, membrane, hinge, b, c };
 }
 
-function golden(f, lo, hi, iters = 48) {
+function golden(f, lo, hi, iters) {
   const g = (Math.sqrt(5) - 1) / 2;
   let x1 = hi - g * (hi - lo), x2 = lo + g * (hi - lo);
   let f1 = f(x1), f2 = f(x2);
@@ -189,33 +205,50 @@ function golden(f, lo, hi, iters = 48) {
   return f1 < f2 ? { x: x1, f: f1 } : { x: x2, f: f2 };
 }
 
-/** Twist that minimises the floor energy at fixed height H (ends free to rotate). */
-export function relaxTwist(model, H, phiLo, phiHi, scan = 72) {
+/** Twists at which the long or the short creases keep their length at height H. */
+function unstretchedTwists(model, H) {
+  const { n, R, b0, c0 } = model;
+  const turn = (len) => 2 * Math.asin(Math.sqrt((len * len - H * H) / (4 * R * R)));   // NaN when H is out of reach
+  const c = turn(c0);
+  return [turn(b0), TAU / n + c, TAU / n - c].filter((p) => p > 1e-4 && p < Math.PI - 1e-4);
+}
+
+/**
+ * Twist that minimises the floor energy at fixed height H (ends free to rotate).
+ * The whole half turn is scanned: far from the rigid heights the best twist can be far
+ * from both rigid twists. A thin sheet is much stiffer in stretch than in bending, so a
+ * valley can be narrower than the scan step. So the three lowest valleys of the scan are
+ * searched, not only the lowest, and also the twists where a crease is unstretched.
+ */
+export function relaxTwist(model, H, scan = 120) {
   const E = (p) => floorEnergy(model, H, p).total;
+  const phiLo = 1e-4, phiHi = Math.PI - 1e-4;
   let best = phiLo, bestE = Infinity;
-  const step = (phiHi - phiLo) / scan;
+  const step = (phiHi - phiLo) / scan, seen = [], valleys = [];
+  for (let k = 0; k <= scan; k++) seen.push(E(phiLo + k * step));
   for (let k = 0; k <= scan; k++) {
-    const p = phiLo + k * step;
-    const e = E(p);
-    if (e < bestE) { bestE = e; best = p; }
+    if ((k === 0 || seen[k] <= seen[k - 1]) && (k === scan || seen[k] < seen[k + 1])) valleys.push(k);
+    if (seen[k] < bestE) { bestE = seen[k]; best = phiLo + k * step; }
   }
-  const r = golden(E, Math.max(phiLo, best - step), Math.min(phiHi, best + step));
-  return r.f <= bestE ? { phi: r.x, E: r.f } : { phi: best, E: bestE };
+  valleys.sort((i, j) => seen[i] - seen[j]);
+  const search = (at, reach, iters) => {
+    const r = golden(E, Math.max(phiLo, at - reach), Math.min(phiHi, at + reach), iters);
+    if (r.f < bestE) { bestE = r.f; best = r.x; }
+  };
+  valleys.slice(0, 3).forEach((k, i) => search(phiLo + k * step, step, i ? 26 : 40));
+  for (const p of unstretchedTwists(model, H)) search(p, step / 2, 26);
+  return { phi: best, E: bestE };
 }
 
 /**
  * Energy landscape along axial compression with free twist.
- *   states: rigid states from rigidStates() (used to bracket the twist range)
  * Returns samples plus detected minima/maxima, barrier and snap forces.
  */
-export function energyPath(model, states, { Hmin = 0, Hmax, samples = 241, scan = 72 } = {}) {
-  const phis = states.map((s) => s.phi);
-  const phiLo = Math.max(1e-4, Math.min(...phis) - 0.6);
-  const phiHi = Math.min(Math.PI - 1e-4, Math.max(...phis) + 0.6);
+export function energyPath(model, { Hmin = 0, Hmax, samples = 241, scan = 120 } = {}) {
   const H = [], phi = [], E = [], F = [], membrane = [], hinge = [];
   for (let k = 0; k < samples; k++) {
     const h = Hmin + ((Hmax - Hmin) * k) / (samples - 1);
-    const r = relaxTwist(model, h, phiLo, phiHi, scan);
+    const r = relaxTwist(model, h, scan);
     const parts = floorEnergy(model, h, r.phi);
     H.push(h); phi.push(r.phi); E.push(r.E); membrane.push(parts.membrane); hinge.push(parts.hinge);
   }

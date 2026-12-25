@@ -52,9 +52,9 @@
   width: 100%;
   height: 100%;
   border-radius: var(--radius-s);
-  cursor: crosshair;
-  touch-action: none;
 }
+/* the energy chart is dragged sideways to fold the tube; up and down scrolls the page */
+.an-chart-main canvas { cursor: crosshair; touch-action: pan-y; }
 .an-chart canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .an-tip {

@@ -4,6 +4,7 @@
 //   tubeSTL(design, { compress = 0, mode = 'uniform', wall, phiOfH, endRings }) -> ArrayBuffer
 //       endRings: end-ring heights (mm), one number for both or { bottom, top }; default the
 //       sheet's (params.ringBottom, params.ringTop); 0 = none
+//   tubeNotes(mesh) -> string[]    where the wall differs from what was asked
 //   moldSTL(layout, which) -> ArrayBuffer      layout from moldLayout(); which 'mountain' | 'valley'
 //   meshStats(buffer) -> { triangles, volume (mm³, signed), area (mm²), watertight,
 //                          bbox: { min: [x,y,z], max: [x,y,z], size: [x,y,z] } | null,
@@ -79,6 +80,16 @@ const MIN_WALL = 0.01;                // mm, the clear-radius cap never goes bel
 export function tubeSTL(design, opts = {}) {
   const mesh = tubeMesh(design, opts);
   return binarySTL(mesh, mesh.header);
+}
+
+/** What a tube mesh does not have as asked: short sentences for messages and the README. */
+export function tubeNotes(mesh) {
+  const out = [];
+  if (mesh.clamped) out.push(`Wall reduced from ${trimNum(mesh.wallRequested)} to ${trimNum(mesh.wall)} mm so the bore stays open.`);
+  if (mesh.thickness.min < SPLIT_BELOW * mesh.wall) {
+    out.push(`The wall is only ${mesh.thickness.min.toFixed(2)} mm at its thinnest, not ${trimNum(mesh.wall)} mm: the folds are too close together for a full wall. Check it in your slicer.`);
+  }
+  return out;
 }
 
 export function tubeMesh(design, opts = {}) {

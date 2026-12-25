@@ -4,7 +4,8 @@
 // material in MPa / mm / g per mm^3.
 
 import {
-  chord, stripFromHeights, stripFromFlat, flatAngle, rigidStates, ringVertex, foldAngle, TAU,
+  chord, stripFromHeights, stripFromAngle, stripFromFlat, angleWindow, flatAngleWindow, flatAngle,
+  rigidStates, ringVertex, foldAngle, TAU,
 } from './kresling.js';
 import { normalizeParams, MATERIALS } from './params.js';
 
@@ -29,18 +30,10 @@ export function foldAnglesAt(n, R, H, phi, stacking) {
   };
 }
 
-/** Range of crease angles (deg) at strip height h for which both stable states exist. */
+/** Range of crease angles (deg) at strip height h for which both stable states exist, or null. */
 export function bistableAngleWindow(n, R, h) {
-  let lo = null, hi = null;
-  for (let g = 45; g <= 170.0001; g += 0.05) {
-    const st = stripFromFlat(n, R, h, g / DEG);
-    const s = st.s >= st.a / 2 ? st.s : st.a - st.s;
-    const rs = rigidStates(n, R, s, h);
-    const ok = rs.states.length === 2 && rs.states[0].ok && rs.states[1].ok;
-    if (ok) { if (lo === null) lo = g; hi = g; }
-    else if (lo !== null) break;
-  }
-  return lo === null ? null : { lo, hi, mid: (lo + hi) / 2 };
+  const w = flatAngleWindow(n, R, h);
+  return w && { lo: w.lo * DEG, hi: w.hi * DEG, mid: ((w.lo + w.hi) / 2) * DEG };
 }
 
 /** Folded heights that keep the folded state reachable for deployed height H0. */
@@ -62,7 +55,13 @@ export function computeDesign(raw) {
 
   // ── strip (flat geometry of one floor) ──
   let s, h;
-  if (p.designBy === 'heights') {
+  if (p.designBy === 'angle') {
+    const st = stripFromAngle(n, R, p.angle / DEG, p.H1);
+    if (!st) {
+      const hi = angleWindow(n, R, p.H1).hi * DEG;
+      errors.push(`The crease angle must be between 90° and ${hi.toFixed(1)}° for this diameter, number of sides and folded height.`);
+    } else { s = st.s; h = st.h; }
+  } else if (p.designBy === 'heights') {
     if (!(p.H1 < p.H0)) {
       errors.push('The folded height must be smaller than the deployed height.');
     } else {
@@ -195,22 +194,28 @@ function finish(d) {
 }
 
 /**
- * Parameters for the other design mode that describe the same pattern, so
+ * Parameters for another design mode that describe the same pattern, so
  * switching "Design by" keeps the current tube. Returns a partial params object.
+ *
+ * The strip is passed on unrounded: near the ends of the bistable window the
+ * folded height reacts so strongly that 0.01° or 0.01 mm can lose a stable state.
+ * A tube with one stable state has no folded height, so by angle or by heights it
+ * becomes one that folds flat, with the same deployed height where that exists.
  */
 export function convertMode(params, toMode) {
   const d = computeDesign(params);
   if (!d.valid) return { designBy: toMode };
-  // 0.01 precision: the folded height reacts strongly to the crease angle
-  if (toMode === 'flat') {
-    return { designBy: 'flat', hFlat: round(d.strip.h, 0.01), angle: round(d.strip.angleDeg, 0.01), chir: d.chirEff };
-  }
-  if (d.bistable) {
-    return { designBy: 'heights', H0: round(d.states.deployed.H, 0.01), H1: round(d.states.folded.H, 0.01), chir: d.chirEff };
-  }
-  return { designBy: 'heights', H0: round(d.states.deployed.H, 0.01), H1: 0, chir: d.chirEff };
+  const to = { designBy: toMode, chir: d.chirEff };
+  if (toMode === 'flat') return { ...to, hFlat: d.strip.h, angle: d.strip.angleDeg };
+  const H0 = tidy(d.states.deployed.H), H1 = d.bistable ? tidy(d.states.folded.H) : 0;
+  if (toMode === 'heights') return { ...to, H0, H1 };
+  if (d.bistable) return { ...to, angle: d.strip.angleDeg, H1 };
+  const w = angleWindow(d.n, d.R, 0), st = stripFromHeights(d.n, d.R, H0, 0);
+  const g = st ? flatAngle(st.a, st.s, st.h) : NaN;
+  return { ...to, angle: (g > w.lo && g < w.hi ? g : (w.lo + w.hi) / 2) * DEG, H1 };
 }
 
-function round(x, step) { return Math.round(x / step) * step; }
+/** A height without the rounding noise of the square roots (0.1 µm). */
+function tidy(x) { return Number(x.toFixed(4)); }
 
 export { TAU };

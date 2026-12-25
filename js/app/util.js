@@ -27,15 +27,21 @@ export function debounce(fn, ms) {
   return d;
 }
 
-/** Run fn on the next animation frame, coalescing repeated calls. */
+/** Run fn on the next animation frame, coalescing repeated calls; cancel() drops a call still waiting. */
 export function rafThrottle(fn) {
-  let pending = false, lastArgs;
-  return (...args) => {
+  let pending = false, lastArgs = null;
+  const later = (...args) => {
     lastArgs = args;
     if (pending) return;
     pending = true;
-    requestAnimationFrame(() => { pending = false; fn(...lastArgs); });
+    requestAnimationFrame(() => {
+      const call = lastArgs;
+      pending = false; lastArgs = null;
+      if (call) fn(...call);
+    });
   };
+  later.cancel = () => { lastArgs = null; };
+  return later;
 }
 
 /** Number formatting: fixed decimals, en dash for missing values, thin space before units. */

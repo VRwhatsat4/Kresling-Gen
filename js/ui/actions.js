@@ -11,15 +11,16 @@
 import { el, fileStem, fmt } from '../app/util.js';
 import { autoFitPercent, layoutPattern } from '../core/layout.js';
 import { moldLayout, moldNotes } from '../core/mold.js';
+import { scaleBar } from '../core/info.js';
 import { APP_NAME, APP_VERSION } from '../core/params.js';
 import { patternSVG, sceneSVG, infoScene, needsInfoPage } from '../export/svg.js';
 import { patternPDF } from '../export/pdf.js';
 import { patternPNG, scenePNG } from '../export/png.js';
 import { patternDXF } from '../export/dxf.js';
 import { designFile } from '../export/json.js';
-import { tubeSTL, moldSTL } from '../export/stl.js';
+import { tubeMesh, tubeNotes, binarySTL, moldSTL } from '../export/stl.js';
 import { zipFiles } from '../export/zip.js';
-import { phiAtHeightFn, energyAnalysis } from '../physics/analysis.js';
+import { energyAnalysis } from '../physics/analysis.js';
 
 const f1 = (x) => fmt(x, 1);
 const f2 = (x) => fmt(x, 2);
@@ -97,6 +98,7 @@ export function assemblyNotes(design, pattern, layout) {
   const floors = p.stack > 1 ? `${p.floors * p.stack} floors (${p.stack} x ${p.floors}) on one sheet` : `${p.floors} floors`;
   const legendPage = needsInfoPage(layout);
   const ml = moldLayout(pattern, p);
+  const tube = tubeMesh(design);
   const lines = [
     `Kresling tube: n = ${design.n}, diameter ${f1(design.D)} mm, ${floors}, ${hand}`,
     `Made with ${APP_NAME} ${APP_VERSION}`,
@@ -104,17 +106,18 @@ export function assemblyNotes(design, pattern, layout) {
     'FILES',
     ...fileRow(`pattern.pdf, ${svgList(layout)}`, `crease pattern${scaled ? ` at ${pct}` : ''}, the whole tube on one sheet`),
     `  pattern.dxf                             the same sheet for cutters and CAD, in mm${scaled ? ` at ${pct}` : ''}`,
-    '  tube.stl                                the tube in its deployed state, wall ' + String(+p.wall.toFixed(2)) + ' mm'
+    '  tube.stl                                the tube in its deployed state, wall ' + String(+tube.wall.toFixed(2)) + ' mm'
       + (p.ringBottom > 0 || p.ringTop > 0 ? `, with its ${ringWords(p.ringBottom, p.ringTop)}` : '') + (scaled ? ' (design size, not scaled)' : ''),
     `  mold-mountain.stl, mold-valley.stl      embossing plates for pre-creasing${scaled ? `, made for the sheet at ${pct}` : ''}`,
     '  design.json                             open in Kresling Studio to keep editing',
     '',
     'PRINT',
-    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(50 * layout.scale)} mm.`,
+    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(scaleBar(layout).len)} mm.`,
     layout.fits ? `  One ${layout.page.name} page, ${layout.page.orient}.`
       : `  ${layout.tiles.length} ${layout.page.name} pages: trim the overlap strips and tape the pages so the alignment crosses meet.`,
     legendPage ? '  The last page of the PDF has the legend and the scale bar.' : '',
     ...(design.notes || []).map((n) => `  Note: ${n}`),
+    ...tubeNotes(tube).map((n) => `  Tube: ${n}`),
     ...moldNotes(ml).filter((n) => !/^Sized for/.test(n)).map((n) => `  Molds: ${n}`),
     '',
     'FOLD',
@@ -162,6 +165,13 @@ export function makeExporter(app) {
     return files;
   }
 
+  function tube(c, name) {
+    const mesh = tubeMesh(c.design);
+    const notes = tubeNotes(mesh);
+    if (notes.length) app.toast(`Tube STL: ${notes.join(' ')}`, 'warn');
+    return { name, data: binarySTL(mesh, mesh.header) };
+  }
+
   function molds(c, prefix) {
     const ml = moldLayout(c.pattern, c.params);
     const notes = moldNotes(ml);
@@ -179,13 +189,13 @@ export function makeExporter(app) {
       case 'png': return pngFiles(c, stem);
       case 'dxf': return [{ name: `${stem}.dxf`, data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) }];
       case 'json': return [{ name: `${stem}.json`, data: designFile(c.params) }];
-      case 'stl-tube': return [{ name: `${stem}_tube.stl`, data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) }];
+      case 'stl-tube': return [tube(c, `${stem}_tube.stl`)];
       case 'stl-molds': return molds(c, `${stem}_`);
       case 'pack': return [
         ...svgFiles(c, 'pattern'),
         { name: 'pattern.pdf', data: patternPDF(c.design, c.pattern, c.layout) },
         { name: 'pattern.dxf', data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) },
-        { name: 'tube.stl', data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) },
+        tube(c, 'tube.stl'),
         ...molds(c, ''),
         { name: 'design.json', data: designFile(c.params) },
         { name: 'README.txt', data: assemblyNotes(c.design, c.pattern, c.layout) },
@@ -233,7 +243,9 @@ export function fitToPage(app) {
   }
   if (pct === p.scale) { app.toast(`Already at the largest scale that fits: ${pct}%.`, 'info'); return; }
   store.setParams({ scale: pct });
-  app.toast(pct < 100 ? `Scaled to ${pct}% to fit one page. The folded tube shrinks by the same factor.` : `Scaled to ${pct}%.`, pct < 100 ? 'warn' : 'ok');
+  // the paper tube changes size with the sheet: say so in both directions
+  const size = pct === 100 ? 'The tube has its design size.' : `The folded tube is ${pct < 100 ? 'smaller' : 'larger'} than the design by the same factor.`;
+  app.toast(`Scaled to ${pct}% to ${pct > p.scale ? 'fill' : 'fit'} one page. ${size}`, pct === 100 ? 'ok' : 'warn');
 }
 
 const ICON = {
@@ -293,8 +305,7 @@ export function mountActions(container, app) {
   resetBtn.addEventListener('click', () => {
     if (resetBtn.getAttribute('data-armed') === 'true') {
       disarm();
-      store.reset();
-      app.toast('Design reset. Undo brings it back.', 'info');
+      app.toast(store.reset() ? 'Design reset. Undo brings it back.' : 'This is the default design already.', 'info');
       return;
     }
     resetBtn.setAttribute('data-armed', 'true');

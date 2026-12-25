@@ -55,14 +55,14 @@ is never needed.
 
 | file | what it gives you |
 |---|---|
-| `js/core/kresling.js` | exact rigid-panel geometry, vector helpers, `foldAngle` |
+| `js/core/kresling.js` | exact rigid-panel geometry (`stripFromAngle`, `stripFromHeights`, `stripFromFlat`, `rigidStates`; the limits `angleWindow`, `foldedHeightLimit`, `flatAngleWindow`), vector helpers, `foldAngle` |
 | `js/core/params.js` | `SCHEMA` (every control: key, group, type, label, unit, min/max/step, default, options, help, `when`), `GROUPS`, `DEFAULTS`, `PRESETS`, `MATERIALS`, `PAGES`, `normalizeParams`, `migrateParams` and `RENAMED_KEYS` (older key names: `ext` → `ringBottom`/`ringTop`), `materialFields`, `APP_NAME`, `APP_VERSION` |
 | `js/core/design.js` | `computeDesign(params)` → design (see §4), `convertMode`, `bistableAngleWindow`, `foldedHeightWindow`, `foldAnglesAt` |
 | `js/core/pattern.js` | `buildPattern(design)` → pattern of the WHOLE stack on one sheet (`floors` = floors × stack count, `creaseSpacing`; segments with kind/family/tab/len/full, outline (the sheet rectangle), vertices, width, height, rowY, rings {bottom, top}, endKind, body, seams, tabs, totals, area); `clipConvex`, `polygonArea` |
 | `js/core/layout.js` | `layoutPattern(pattern, params)` → page placement, `fits`, `info` rect, `tiles`; `autoFitPercent`; `INFO_H`, `TILE_OVERLAP` |
-| `js/core/tube.js` | `buildTube(design, Hs, phis, { endRings })` (end rings: one height or `{ bottom, top }`; always round: cylinders through the polygon corners plus a flat lip to the polygon sides, a lip ring and a rim ring each after ring N (`rimBottom`, `rimTop`), `zMin`/`zMax`), `ringHeights(spec)`, `circleSteps(n)`, `ringStarts(tube)`, `foldStates(design, compress, mode, phiOfH)`, `point` |
-| `js/core/mold.js` | `moldLayout(pattern, params)` → ridge segments for the two embossing plates, at the print scale, ridge width limited to the crease spacing, plus the registration `border` on the sheet outline; `moldNotes(layout)` |
-| `js/core/info.js` | `infoLines(design, pattern, layout)`, `LEGEND`, `SCALE_BAR_MM` |
+| `js/core/tube.js` | `buildTube(design, Hs, phis, { endRings })` (end rings: one height or `{ bottom, top }`; always round: cylinders through the polygon corners plus a flat lip to the polygon sides, a lip ring and a rim ring each after ring N (`rimBottom`, `rimTop`), `zMin`/`zMax`), `ringHeights(spec)`, `circleSteps(n)`, `ringStarts(tube)`, `foldStates(design, compress, mode, phiOfH)` (exactly the rigid states at both ends of the fold), `point` |
+| `js/core/mold.js` | `moldLayout(pattern, params)` → ridge segments for the two embossing plates, at the print scale, ridge width limited to the crease spacing, a ridge on every crease (the end clearance gives way on short ones: `gapReduced`), plus the registration `border` on the sheet outline; `moldNotes(layout)` |
+| `js/core/info.js` | `infoLines(design, pattern, layout)`, `LEGEND`, `legendFor(pattern)`, `scaleBar(layout)` → `{ mm, len }`: the bar as printed (50 mm of pattern, less in a narrow info box). Every text that names its length takes it from there; `barIn`, `INFO_PAD`, `legendMargin` |
 | `js/physics/mechanics.js` | floor energy model (CST panels + hinges): `makeFloorModel`, `floorEnergy`, `relaxTwist`, `energyPath`, `analysePath`, `makePoseEnergy`, `hessian6`, `jacobiEigen`, `panelBucklingStrain`, `hingeStiffness`, `wrapAngle` |
 | `js/app/store.js` | `createStore()`; params with undo/redo, view state, memoised `design()`, `pattern()`, `layout()`, user presets; `VIEW_DEFAULTS` lists every view key |
 | `js/app/util.js` | `el`, `debounce`, `rafThrottle`, `fmt`, `fmtSI`, `clamp`, `fitCanvas`, `storage`, `fileStem(params, { scaled })` (adds `_left` for a mirrored pattern and, for files at the print scale, `_80pct` when the scale is not 100 %) |
@@ -83,6 +83,11 @@ are copies inside a seam strip: same style, drawn at 60 % opacity on screen (ful
 strength in exports).
 
 ## 4. The design object (from `computeDesign`)
+
+How the shape is given is `params.designBy`: `'angle'` (default: `angle` + `H1`),
+`'heights'` (`H0` + `H1`) or `'flat'` (`hFlat` + `angle`). The other shape params are kept but
+unused, so read the shape from the fields below, never from `params.H0` and the like.
+`convertMode(params, toMode)` gives the same tube in another mode.
 
 `params` (normalised), `n`, `D`, `R`, `a` (polygon side), `chir`, `chirEff`, `floors`,
 `stack`, `totalFloors`, `stacking`, `errors[]`, `warnings[]`, `notes[]`, `valid`,
@@ -116,8 +121,13 @@ All functions take a `design` and memoise on a key built from `JSON.stringify(de
   deployed well and barrier) or null; `releaseForce` likewise (tensile peak). Uses
   `makeFloorModel(geo, design.material, { stacking, panel: params.panel,
   restStates: [deployed, folded(if ok)], restFrac: params.restPct/100 })` and `energyPath`.
+  At each height `relaxTwist` scans the whole half turn (120 steps), then searches the three
+  lowest valleys and the twists where a crease keeps its length: a valley can be narrower
+  than a step. Thin panels (`epsCr`) are capped at the buckling stress E·epsCr in each
+  principal direction, not at the strain; `stiffnessSetup` in modal.js knows the same corners.
+  `QUICK` is the coarser resolution of the explorer and the thickness sweep.
 - `phiAtHeightFn(design)` → `(H) => phi` (linear interpolation of the relaxed twist on the
-  energy path) or `null` when invalid. Used by the 3-D view and STL for in-between shapes.
+  energy path) or `null` when invalid. Used by the 3-D view for in-between shapes.
 - `strainCheck(design)` → `{ ok, peak (fraction), atH, limit (fraction), pass }`: peak
   panel strain along the path between the two wells (between deployed well and H = 0 if
   monostable), vs `params.strainMax/100`.
@@ -141,8 +151,10 @@ inertias kg·m²).
 `js/physics/buckling.js`
 - `bucklingCheck(design)` → `{ ok, reason?, EI (N·mm²), GA (N, Infinity if shear-rigid), length,
   K, Pe, Pcr, snapP, safety, required, pass, endCond, notes[] }`. EI/GA from the lateral–rocking
-  2×2 flexibility of one floor at the deployed state (Timoshenko cantilever fit:
-  EI = H / C_rr, GA = H / (C_uu − H³/(3EI)), average the x/y planes; note rx turns z toward −y).
+  flexibility of one floor at the deployed well of the energy path (Timoshenko cantilever fit:
+  EI = H / C_rr, GA = H / (C_uu − H³/(3EI)), C_uu and C_rr averaged over x and y; note rx turns z
+  toward −y). C is the inverse of the whole 4×4 block (ux, uy, rx, ry): a floor is chiral, and
+  without the ux–rx coupling the load comes out 2 to 3 times too high.
   Column length = whole stack deployed length; K: fixed-free 2, pinned 1, fixed-pinned 0.7,
   fixed-fixed 0.5; Pe = π²EI/(KL)²; Pcr = Pe/(1 + Pe/GA). snapP from `energyAnalysis`.
   safety = Pcr / snapP; pass = safety ≥ params.safety (null when monostable).
@@ -153,7 +165,7 @@ inertias kg·m²).
   (mJ/floor or null), snap[] (N or null), bistable[], current }` (use coarser energy paths).
 
 `js/physics/explore.js`
-- `EXPLORE_AXES` → `[{ key, label, unit, min, max, integer, modes: ['heights'|'flat'...] }]`
+- `EXPLORE_AXES` → `[{ key, label, unit, min, max, integer, modes: ['angle'|'heights'|'flat'...] }]`
   covering n, dia, H0, H1, hFlat, angle, floors, thick, hingeW, restPct.
 - `evaluateDesign(params, req)` → `{ valid, status, bistable, snapP, barrier, stroke, ratio,
   fits, fitScale, safety, peakStrain, meets {bistable, buckling, fits, strain}, score, total,
@@ -165,7 +177,7 @@ inertias kg·m²).
 `js/export/svg.js`: `patternSVG(design, pattern, layout, { tile } = {})` → string. One page
 (`width/height` in mm, `viewBox` in mm), white sheet, groups `<g id="cut">`, `<g id="mountain">`,
 `<g id="valley">`, `<g id="endring">`, `<g id="glue">`, `<g id="info">` (Inkscape-friendly layer attributes), info box
-(`infoLines`, `legendFor`, 50 mm scale bar) in `layout.info`. With `tile` (one of `layout.tiles`)
+(`infoLines`, `legendFor`, the scale bar of `scaleBar`) in `layout.info`. With `tile` (one of `layout.tiles`)
 render that page window plus overlap/alignment marks and a page label.
 `js/export/pdf.js`: `patternPDF(design, pattern, layout)` → `Uint8Array`: hand-written
 PDF 1.4, vector, one page when it fits, otherwise one page per tile; Helvetica (standard 14,
@@ -179,6 +191,7 @@ CONTINUOUS, DASHED, DASHDOT; LINE entities.
 `readDesignFile(text)` → `{ ok, params, ignored, source, notes }` | `{ ok: false, error }` (validate, normalise; presets exported by Kresling-crease-Gen are converted crease for crease, `source: 'crease-gen'`).
 `js/export/stl.js`: `tubeSTL(design, { compress = 0, mode = 'uniform', wall, phiOfH, endRings = { bottom: params.ringBottom, top: params.ringTop } })` →
 `ArrayBuffer` (binary STL, closed solid with wall thickness, outward normals, mm, with the round end rings);
+`tubeNotes(tubeMesh(design))` → sentences on where the wall is thinner than asked;
 `moldSTL(moldLayout, which)` → `ArrayBuffer` ('mountain' | 'valley': base slab + one closed
 prism per ridge). `meshStats(arrayBuffer)` → `{ triangles, volume, watertight, bbox }`.
 

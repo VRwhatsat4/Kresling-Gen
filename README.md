@@ -25,9 +25,10 @@ and the files to make it: PDF, SVG, PNG, DXF, an STL tube and STL embossing plat
 
 ## What it does
 
-- **Exact geometry.** Give the two floor heights you want, or the flat strip (height and
-  crease angle); the app solves both rigid folded states in closed form and tells you
-  whether the tube is bistable, monostable or cannot fold.
+- **Exact geometry.** Set the crease angle and the folded height, and the deployed height
+  follows; or give the two floor heights you want, or the flat strip. The app solves both
+  rigid folded states exactly and tells you whether the tube is bistable, monostable or
+  cannot fold.
 - **Printable pattern.** The whole tube on one sheet, with seam strips, end rings,
   dimension labels and a scale bar. Too big for the page? It tiles across pages with
   overlap, or fits to one page in a click.
@@ -126,8 +127,17 @@ a = 2R·sin(π/n) (the chord, not the arc), height h and shift s; its long and s
 have lengths b² = s² + h² and c² = (s − a)² + h². Folding without stretching requires
 b² = H² + 4R²sin²(φ/2) and c² = H² + 4R²sin²((φ − 2π/n)/2), which gives
 sin(φ − π/n) = (2s − a)/(2R): exactly two rigid states whose twists add up to π + 2π/n
-(Guest & Pellegrino 1994). The app solves these in closed form, so a design can be given
-either as the two stable floor heights you want, or as the flat strip (height and crease angle).
+(Guest & Pellegrino 1994). So a design can be given in three ways ("Design by"):
+
+- **Crease angle** (the default): the angle and the folded floor height H1; the deployed
+  height follows. Both states exist for angles above 90° and below a limit set by the
+  number of sides, the diameter and H1 (135° − 90°/n for a tube that folds flat), and the
+  slider covers just that range. A larger angle makes a lower deployed floor.
+- **Folded heights**: the two stable floor heights.
+- **Flat pattern**: the strip height and crease angle as drawn, including tubes with one
+  stable state.
+
+Switching between them keeps the tube; the app says so when the new way cannot describe it.
 
 **Mountain and valley** come from the dihedral angles of the real folded shape. With
 the printed side outside: polygon rings and short diagonals are mountain folds, long
@@ -151,7 +161,9 @@ out a little narrower than the tube diameter (4.5 % with 6 sides, 17 % with 3).
 **Print scale.** The printed sheet, the DXF and the press molds all follow the print
 scale, so they stay one size; the 3-D printed tube (STL) stays at design size. The mold
 plates carry a low border along the sheet outline for lining the sheet up, and their
-ridge width is limited to 0.9 × the gap between neighbouring creases.
+ridge width is limited to 0.9 × the gap between neighbouring creases. Every crease gets a
+ridge; on creases too short for the corner clearance, the clearance is reduced. The app says
+so, and it also says where the wall of the tube STL comes out thinner than asked.
 
 **Presets from Kresling Crease Generator.** *Open* reads the preset files the earlier app
 exports and converts them (cm to mm, arc side to chord, entered angle to drawn angle) so
@@ -163,13 +175,15 @@ too, but this app draws no pattern for them and says why.
 **Mechanics** (`js/physics/`). Each panel is a constant-strain triangle (plane-stress
 St Venant–Kirchhoff, strain recovered exactly from its three side lengths). By default
 panels are *thin*: compression beyond the plate-buckling strain kπ²t²/(12(1−ν²)w²) is
-carried at constant stress, the way paper and film wrinkle. Creases are torsion springs
+carried at constant stress, the way paper and film wrinkle; a panel pulled one way narrows
+freely, as in a tension field. Creases are torsion springs
 k = E·t³/(12(1−ν²)·w) per unit length (Filipov et al. 2015) with an adjustable rest
 position between the deployed and folded shapes. The energy path relaxes the twist at
 each height (ends free to rotate) and reports the wells, barrier, snap and release
 forces, and peak panel strain against the sheet's limit. Vibration uses one floor with a
 rigid top ring and payload, 6 degrees of freedom (in the style of Kidambi & Wang 2020).
-Buckling fits a Timoshenko column to the lateral stiffness of one floor and compares the
+Buckling fits a Timoshenko column to the sideways and tilting stiffness of one floor
+(including the coupling between the two that comes from the twist) and compares the
 Euler/Engesser load of the stack with the snap force.
 
 **Limits.** Rings are rigid polygons, deformation is symmetric, and interior rings are

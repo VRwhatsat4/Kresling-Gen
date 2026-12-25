@@ -880,6 +880,9 @@ dialog#sources::backdrop { background: rgba(10, 16, 13, 0.5); }
   .wordmark { font-size: 16px; }
   .tb-spacer { display: none; }
   .tb-status { order: 1; }
+  /* the menu spans the bar: under its button it ran off the right edge */
+  .tb-presets { position: static; }
+  .popover { left: 16px; right: 16px; width: auto; max-width: none; }
   .act-spacer { display: none; }
   #actions .act-group { width: 100%; }
   #toast-root { left: max(16px, env(safe-area-inset-left, 0px)); width: auto; align-items: stretch; }

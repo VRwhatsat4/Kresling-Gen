@@ -115,8 +115,9 @@ export function mountToolbar(container, app, { onHelp } = {}) {
   }
   presetBtn.addEventListener('click', () => (pop.hidden ? openPop() : closePop()));
   document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !presets.contains(e.target)) closePop(); });
+  // on the page, not the menu: after saving or deleting, the focused item is gone
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { closePop(); presetBtn.focus(); } });
   pop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); closePop(); presetBtn.focus(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const items = [...pop.querySelectorAll('.pop-item, .pop-del, .pop-form input, .pop-form button')];
       const i = items.indexOf(document.activeElement);
@@ -138,9 +139,9 @@ export function mountToolbar(container, app, { onHelp } = {}) {
     const params = store.params;
     const builtIn = el('ul', { class: 'pop-list' }, ...Object.entries(PRESETS).map(([key, pr]) => el('li', {},
       item(pr.label, matches(params, pr.params), () => {
-        store.load({ ...DEFAULTS, ...pr.params });
+        const changed = store.load({ ...DEFAULTS, ...pr.params });
         closePop();
-        app.toast(`Loaded "${pr.label}". Undo goes back.`, 'ok');
+        app.toast(changed ? `Loaded "${pr.label}". Undo goes back.` : `"${pr.label}" is the design on screen already.`, 'ok');
       }))));
     const saved = store.userPresets();
     const names = Object.keys(saved).sort((a, b) => a.localeCompare(b));
@@ -153,6 +154,7 @@ export function mountToolbar(container, app, { onHelp } = {}) {
             store.deleteUserPreset(name);
             app.toast(`Deleted "${name}".`, 'info');
             renderPop();
+            pop.querySelector('.pop-form input').focus();
             return;
           }
           del.setAttribute('data-armed', 'true');
@@ -160,9 +162,9 @@ export function mountToolbar(container, app, { onHelp } = {}) {
           setTimeout(() => { if (del.isConnected) { del.removeAttribute('data-armed'); del.innerHTML = ICONS.trash; } }, 3000);
         });
         return el('li', { class: 'pop-row' }, item(name, matches(params, saved[name]), () => {
-          store.load(saved[name]);
+          const changed = store.load(saved[name]);
           closePop();
-          app.toast(`Loaded "${name}".`, 'ok');
+          app.toast(changed ? `Loaded "${name}". Undo goes back.` : `"${name}" is the design on screen already.`, 'ok');
         }), del);
       }))
       : el('p', { class: 'pop-empty muted', text: 'Designs you save here stay in this browser.' });
@@ -177,6 +179,7 @@ export function mountToolbar(container, app, { onHelp } = {}) {
       if (store.saveUserPreset(name)) {
         app.toast(`Saved "${name}" in this browser.`, 'ok');
         renderPop();
+        pop.querySelector('.pop-form input').focus();
       } else app.toast('This browser blocked saving (private mode?). Use Save design instead.', 'warn');
     });
 

@@ -891,6 +891,9 @@ dialog#sources::backdrop { background: rgba(10, 16, 13, 0.5); }
   .wordmark { font-size: 16px; }
   .tb-spacer { display: none; }
   .tb-status { order: 1; }
+  /* the menu spans the bar: under its button it ran off the right edge */
+  .tb-presets { position: static; }
+  .popover { left: 16px; right: 16px; width: auto; max-width: none; }
   .act-spacer { display: none; }
   #actions .act-group { width: 100%; }
   #toast-root { left: max(16px, env(safe-area-inset-left, 0px)); width: auto; align-items: stretch; }
@@ -1378,9 +1381,9 @@ dialog#sources::backdrop { background: rgba(10, 16, 13, 0.5); }
   width: 100%;
   height: 100%;
   border-radius: var(--radius-s);
-  cursor: crosshair;
-  touch-action: none;
 }
+/* the energy chart is dragged sideways to fold the tube; up and down scrolls the page */
+.an-chart-main canvas { cursor: crosshair; touch-action: pan-y; }
 .an-chart canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .an-tip {
@@ -1433,7 +1436,7 @@ dialog#sources::backdrop { background: rgba(10, 16, 13, 0.5); }
   padding: 12px 16px 16px;
 }
 @media (max-width: 899.98px) {
-  .ex-layout { grid-template-columns: minmax(0, 1fr); height: auto; }
+  .ex-layout { grid-template-columns: minmax(0, 1fr); }
 }
 
 .ex-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
@@ -1560,22 +1563,22 @@ const PAGES = {
 // when: optional (params) => boolean, hides the control when false
 const SCHEMA = [
   // ── Shape ──
-  { key: 'designBy', group: 'shape', type: 'select', label: 'Design by', default: 'heights',
-    options: [['heights', 'Folded heights'], ['flat', 'Flat pattern']],
-    help: 'Folded heights: give the two stable heights of a floor. Flat pattern: give the strip height and crease angle as drawn.' },
+  { key: 'designBy', group: 'shape', type: 'select', label: 'Design by', default: 'angle',
+    options: [['angle', 'Crease angle'], ['heights', 'Folded heights'], ['flat', 'Flat pattern']],
+    help: 'Crease angle: give the angle and the folded height of a floor; the deployed height follows. Folded heights: give the two stable heights of a floor. Flat pattern: give the strip height and crease angle as drawn.' },
   { key: 'n', group: 'shape', type: 'range', label: 'Sides', unit: '', min: 3, max: 20, step: 1, default: 6,
     help: 'Number of polygon sides (panels around the tube).' },
   { key: 'dia', group: 'shape', type: 'range', label: 'Diameter', unit: 'mm', min: 10, max: 250, step: 0.5, default: 40,
     help: 'Diameter of the circle through the polygon corners.' },
+  { key: 'angle', group: 'shape', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
+    when: (p) => p.designBy !== 'heights',
+    help: 'Angle between a polygon fold and the short (mountain) diagonal, as drawn. 90° is vertical; above 90° gives the classic Kresling.' },
   { key: 'H0', group: 'shape', type: 'range', label: 'Deployed floor height', unit: 'mm', min: 2, max: 150, step: 0.1, default: 24,
     when: (p) => p.designBy === 'heights', help: 'Height of one floor in the open (deployed) stable state.' },
   { key: 'H1', group: 'shape', type: 'range', label: 'Folded floor height', unit: 'mm', min: 0, max: 100, step: 0.1, default: 8,
-    when: (p) => p.designBy === 'heights', help: 'Height of one floor in the collapsed stable state. 0 = folds completely flat.' },
+    when: (p) => p.designBy !== 'flat', help: 'Height of one floor in the collapsed stable state. 0 = folds completely flat.' },
   { key: 'hFlat', group: 'shape', type: 'range', label: 'Strip height', unit: 'mm', min: 1, max: 200, step: 0.1, default: 26,
     when: (p) => p.designBy === 'flat', help: 'Height of one floor strip on the flat sheet.' },
-  { key: 'angle', group: 'shape', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
-    when: (p) => p.designBy === 'flat',
-    help: 'Angle between a polygon fold and the short (mountain) diagonal, as drawn. 90° is vertical; above 90° gives the classic Kresling.' },
   { key: 'chir', group: 'shape', type: 'select', label: 'Handedness', default: 1,
     options: [[1, 'Right-handed'], [-1, 'Left-handed']], help: 'Mirror image of the pattern.' },
 
@@ -1655,13 +1658,13 @@ const GROUPS = [
 const DEFAULTS = Object.freeze(Object.fromEntries(SCHEMA.map((s) => [s.key, s.default])));
 
 const PRESETS = {
-  classic6: { label: 'Bistable hexagon', params: { designBy: 'heights', n: 6, dia: 40, H0: 24, H1: 8, floors: 6, stack: 1 } },
-  flatfold6: { label: 'Flat-folding hexagon', params: { designBy: 'heights', n: 6, dia: 40, H0: 26, H1: 0, floors: 6, stack: 1 } },
-  tower8: { label: 'Octagon tower (2 × 7 floors)', params: { designBy: 'heights', n: 8, dia: 44, H0: 20, H1: 6, floors: 7, stack: 2 } },
-  compact5: { label: 'Compact pentagon', params: { designBy: 'heights', n: 5, dia: 30, H0: 16, H1: 5, floors: 4, stack: 1 } },
-  disc12: { label: 'Wide 12-gon disc', params: { designBy: 'heights', n: 12, dia: 90, H0: 14, H1: 3, floors: 3, stack: 1, page: 'A3' } },
+  classic6: { label: 'Bistable hexagon', params: { designBy: 'angle', n: 6, dia: 40, angle: 108.29, H1: 8, floors: 6, stack: 1 } },
+  flatfold6: { label: 'Flat-folding hexagon', params: { designBy: 'angle', n: 6, dia: 40, angle: 105.4, H1: 0, floors: 6, stack: 1 } },
+  tower8: { label: 'Octagon tower (2 × 7 floors)', params: { designBy: 'angle', n: 8, dia: 44, angle: 117.21, H1: 6, floors: 7, stack: 2 } },
+  compact5: { label: 'Compact pentagon', params: { designBy: 'angle', n: 5, dia: 30, angle: 107.06, H1: 5, floors: 4, stack: 1 } },
+  disc12: { label: 'Wide 12-gon disc', params: { designBy: 'angle', n: 12, dia: 90, angle: 126.75, H1: 3, floors: 3, stack: 1, page: 'A3' } },
   antiprism: { label: 'Monostable (crease angle < 90°)', params: { designBy: 'flat', n: 6, dia: 40, hFlat: 30, angle: 80, floors: 5, stack: 1 } },
-  kapton: { label: 'Kapton film spring', params: { designBy: 'heights', n: 6, dia: 30, H0: 18, H1: 7, floors: 5, stack: 1,
+  kapton: { label: 'Kapton film spring', params: { designBy: 'angle', n: 6, dia: 30, angle: 108.46, H1: 7, floors: 5, stack: 1,
     material: 'kapton', thick: 50, E: 2.5, nu: 0.34, rho: 1.42, strainMax: 3, hingeW: 1 } },
 };
 
@@ -1701,7 +1704,7 @@ function normalizeParams(input = {}) {
   const out = {};
   for (const s of SCHEMA) {
     let v = src[s.key];
-    if (v === undefined || v === null || v === '') v = s.default;
+    if (v === undefined || v === null || v === '' || typeof v === 'object') v = s.default;
     if (s.type === 'range') {
       v = Number(v);
       if (!Number.isFinite(v)) v = s.default;
@@ -1837,6 +1840,76 @@ function stripFromFlat(n, R, h, gamma) {
   return { a, s, h, b: Math.hypot(s, h), c: Math.hypot(s - a, h) };
 }
 
+// ── design by crease angle ────────────────────────────────────────────────
+// Write the deployed twist as phi0 = pi/n + beta. Both states are reachable for
+// pi/n < beta <= pi/2 (the folded twist stays below pi), with
+//
+//   s = a/2 + R sin(beta),   h^2 = H1^2 + fold2(beta)
+//
+// where fold2 is h^2 of the strip that folds completely flat. Over that range s
+// rises and h falls, so the crease angle rises with beta and has one solution.
+
+/** h^2 of the strip with deployed twist pi/n + beta whose folded height is 0. */
+function fold2(n, R, beta) {
+  const S = Math.sin(Math.PI / n) + Math.sin(beta);
+  return R * R * (2 + 2 * Math.cos(beta - Math.PI / n) - S * S);
+}
+
+/** Root of an increasing function on [lo, hi]. */
+function bisect(f, lo, hi) {
+  for (let k = 0; k < 80; k++) {
+    const mid = (lo + hi) / 2;
+    if (f(mid) < 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Crease angles (radians, both ends excluded) for which a tube with folded floor
+ * height H1 has two reachable states. At `lo` the folded twist reaches 180 deg; at
+ * `hi` the two states merge.
+ */
+function angleWindow(n, R, H1) {
+  const half = Math.PI / 2;
+  return { lo: half, hi: Math.PI - Math.atan2(Math.sqrt(H1 * H1 + fold2(n, R, half)), R * (1 - Math.sin(Math.PI / n))) };
+}
+
+/**
+ * Design by the crease angle gamma (see stripFromFlat) and the folded height H1 of
+ * one floor; the deployed height H0 follows. Returns null outside angleWindow.
+ */
+function stripFromAngle(n, R, gamma, H1) {
+  const w = angleWindow(n, R, H1);
+  if (!(gamma > w.lo && gamma < w.hi)) return null;
+  const a = chord(n, R), S = Math.sin(Math.PI / n);
+  const height = (beta) => Math.sqrt(H1 * H1 + fold2(n, R, beta));
+  // tan(pi - gamma) = h / (s - a), written without the pole at 90 deg
+  const beta = bisect((x) => R * (Math.sin(x) - S) * Math.sin(gamma) + Math.cos(gamma) * height(x), Math.PI / n, Math.PI / 2);
+  const s = a / 2 + R * Math.sin(beta), h = height(beta);
+  return {
+    a, s, h, b: Math.hypot(s, h), c: Math.hypot(s - a, h),
+    H0: Math.sqrt(H1 * H1 + 4 * R * R * Math.cos(Math.PI / n) * Math.cos(beta)),
+    phi0: Math.PI / n + beta, phi1: Math.PI / n + Math.PI - beta,
+  };
+}
+
+/** The folded height below which crease angle gamma gives two states; null when none does. */
+function foldedHeightLimit(n, R, gamma) {
+  if (!(gamma > Math.PI / 2)) return null;
+  const h = R * (1 - Math.sin(Math.PI / n)) * Math.tan(Math.PI - gamma);
+  const H2 = h * h - fold2(n, R, Math.PI / 2);
+  return H2 > 0 ? Math.sqrt(H2) : null;
+}
+
+/** Crease angles (radians) for which a flat strip of height h has two reachable states, or null. */
+function flatAngleWindow(n, R, h) {
+  const first = Math.PI / n, last = Math.PI / 2, a = chord(n, R);
+  if (h * h <= fold2(n, R, last)) return null;                      // the panels cannot close up at any angle
+  const beta = h * h >= fold2(n, R, first) ? first : bisect((x) => h * h - fold2(n, R, x), first, last);
+  const at = (x) => flatAngle(a, a / 2 + R * Math.sin(x), h);
+  return { lo: at(beta), hi: at(last) };
+}
+
 /** Inverse of stripFromFlat: the short-diagonal angle (radians) of a strip. */
 function flatAngle(a, s, h) {
   return Math.PI - Math.atan2(h, s - a);
@@ -1891,18 +1964,21 @@ const unit = (p) => { const l = norm(p) || 1; return [p[0] / l, p[1] / l, p[2] /
  * mountain (convex seen from outside), negative = valley; magnitude in [0, pi].
  */
 function foldAngle(p, q, r, u) {
-  const e = unit(sub(q, p));
-  const n1 = cross(sub(q, p), sub(r, p));
-  const n2 = cross(sub(p, q), sub(u, q));
-  const y = dot(cross(n1, n2), e);
-  const x = dot(n1, n2);
-  return Math.atan2(y, x);
+  // n1 = pq x pr, n2 = qp x qu, angle = atan2((n1 x n2) . pq/|pq|, n1 . n2), written out
+  // without arrays: the energy path needs this a few hundred thousand times
+  const ex = q[0] - p[0], ey = q[1] - p[1], ez = q[2] - p[2];
+  const rx = r[0] - p[0], ry = r[1] - p[1], rz = r[2] - p[2];
+  const ux = u[0] - q[0], uy = u[1] - q[1], uz = u[2] - q[2];
+  const ax = ey * rz - ez * ry, ay = ez * rx - ex * rz, az = ex * ry - ey * rx;
+  const bx = ez * uy - ey * uz, by = ex * uz - ez * ux, bz = ey * ux - ex * uy;
+  const y = (ay * bz - az * by) * ex + (az * bx - ax * bz) * ey + (ax * by - ay * bx) * ez;
+  return Math.atan2(y / (Math.sqrt(ex * ex + ey * ey + ez * ez) || 1), ax * bx + ay * by + az * bz);
 }
-return Object.freeze({ TAU, chord, circumradius, creaseLengths, stripFromState, stripFromHeights, stripFromFlat, flatAngle, rigidStates, ringVertex, sub, add, scale, dot, cross, norm, unit, foldAngle });
+return Object.freeze({ TAU, chord, circumradius, creaseLengths, stripFromState, stripFromHeights, stripFromFlat, angleWindow, stripFromAngle, foldedHeightLimit, flatAngleWindow, flatAngle, rigidStates, ringVertex, sub, add, scale, dot, cross, norm, unit, foldAngle });
 })();
 // ── js/core/design.js ──
 __m["js/core/design.js"] = (() => {
-const { chord, stripFromHeights, stripFromFlat, flatAngle, rigidStates, ringVertex, foldAngle, TAU } = __m["js/core/kresling.js"];
+const { chord, stripFromHeights, stripFromAngle, stripFromFlat, angleWindow, flatAngleWindow, flatAngle, rigidStates, ringVertex, foldAngle, TAU } = __m["js/core/kresling.js"];
 const { normalizeParams, MATERIALS } = __m["js/core/params.js"];
 // params -> design: everything the views, physics and exporters share.
 //
@@ -1933,18 +2009,10 @@ function foldAnglesAt(n, R, H, phi, stacking) {
   };
 }
 
-/** Range of crease angles (deg) at strip height h for which both stable states exist. */
+/** Range of crease angles (deg) at strip height h for which both stable states exist, or null. */
 function bistableAngleWindow(n, R, h) {
-  let lo = null, hi = null;
-  for (let g = 45; g <= 170.0001; g += 0.05) {
-    const st = stripFromFlat(n, R, h, g / DEG);
-    const s = st.s >= st.a / 2 ? st.s : st.a - st.s;
-    const rs = rigidStates(n, R, s, h);
-    const ok = rs.states.length === 2 && rs.states[0].ok && rs.states[1].ok;
-    if (ok) { if (lo === null) lo = g; hi = g; }
-    else if (lo !== null) break;
-  }
-  return lo === null ? null : { lo, hi, mid: (lo + hi) / 2 };
+  const w = flatAngleWindow(n, R, h);
+  return w && { lo: w.lo * DEG, hi: w.hi * DEG, mid: ((w.lo + w.hi) / 2) * DEG };
 }
 
 /** Folded heights that keep the folded state reachable for deployed height H0. */
@@ -1966,7 +2034,13 @@ function computeDesign(raw) {
 
   // ── strip (flat geometry of one floor) ──
   let s, h;
-  if (p.designBy === 'heights') {
+  if (p.designBy === 'angle') {
+    const st = stripFromAngle(n, R, p.angle / DEG, p.H1);
+    if (!st) {
+      const hi = angleWindow(n, R, p.H1).hi * DEG;
+      errors.push(`The crease angle must be between 90° and ${hi.toFixed(1)}° for this diameter, number of sides and folded height.`);
+    } else { s = st.s; h = st.h; }
+  } else if (p.designBy === 'heights') {
     if (!(p.H1 < p.H0)) {
       errors.push('The folded height must be smaller than the deployed height.');
     } else {
@@ -2099,23 +2173,29 @@ function finish(d) {
 }
 
 /**
- * Parameters for the other design mode that describe the same pattern, so
+ * Parameters for another design mode that describe the same pattern, so
  * switching "Design by" keeps the current tube. Returns a partial params object.
+ *
+ * The strip is passed on unrounded: near the ends of the bistable window the
+ * folded height reacts so strongly that 0.01° or 0.01 mm can lose a stable state.
+ * A tube with one stable state has no folded height, so by angle or by heights it
+ * becomes one that folds flat, with the same deployed height where that exists.
  */
 function convertMode(params, toMode) {
   const d = computeDesign(params);
   if (!d.valid) return { designBy: toMode };
-  // 0.01 precision: the folded height reacts strongly to the crease angle
-  if (toMode === 'flat') {
-    return { designBy: 'flat', hFlat: round(d.strip.h, 0.01), angle: round(d.strip.angleDeg, 0.01), chir: d.chirEff };
-  }
-  if (d.bistable) {
-    return { designBy: 'heights', H0: round(d.states.deployed.H, 0.01), H1: round(d.states.folded.H, 0.01), chir: d.chirEff };
-  }
-  return { designBy: 'heights', H0: round(d.states.deployed.H, 0.01), H1: 0, chir: d.chirEff };
+  const to = { designBy: toMode, chir: d.chirEff };
+  if (toMode === 'flat') return { ...to, hFlat: d.strip.h, angle: d.strip.angleDeg };
+  const H0 = tidy(d.states.deployed.H), H1 = d.bistable ? tidy(d.states.folded.H) : 0;
+  if (toMode === 'heights') return { ...to, H0, H1 };
+  if (d.bistable) return { ...to, angle: d.strip.angleDeg, H1 };
+  const w = angleWindow(d.n, d.R, 0), st = stripFromHeights(d.n, d.R, H0, 0);
+  const g = st ? flatAngle(st.a, st.s, st.h) : NaN;
+  return { ...to, angle: (g > w.lo && g < w.hi ? g : (w.lo + w.hi) / 2) * DEG, H1 };
 }
 
-function round(x, step) { return Math.round(x / step) * step; }
+/** A height without the rounding noise of the square roots (0.1 µm). */
+function tidy(x) { return Number(x.toFixed(4)); }
 return Object.freeze({ foldAnglesAt, bistableAngleWindow, foldedHeightWindow, computeDesign, convertMode, TAU });
 })();
 // ── js/core/pattern.js ──
@@ -2191,6 +2271,8 @@ function buildPattern(design) {
     for (const [lo, hi, tab] of parts) {
       const c = clipConvex(A, B, [[lo, 0], [hi, 0], [hi, top], [lo, top]]);
       if (!c) continue;
+      // at exactly 90 degrees the short creases run along the sides of the sheet: a cut, not a fold
+      if ([x0, x1].some((x) => Math.abs(c[0][0] - x) < EPS && Math.abs(c[1][0] - x) < EPS)) continue;
       const len = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]);
       if (len < MIN_PIECE) continue;
       const sg = { a: c[0], b: c[1], kind, family, tab, floor: null, len, ...extra };
@@ -2442,15 +2524,21 @@ function debounce(fn, ms) {
   return d;
 }
 
-/** Run fn on the next animation frame, coalescing repeated calls. */
+/** Run fn on the next animation frame, coalescing repeated calls; cancel() drops a call still waiting. */
 function rafThrottle(fn) {
-  let pending = false, lastArgs;
-  return (...args) => {
+  let pending = false, lastArgs = null;
+  const later = (...args) => {
     lastArgs = args;
     if (pending) return;
     pending = true;
-    requestAnimationFrame(() => { pending = false; fn(...lastArgs); });
+    requestAnimationFrame(() => {
+      const call = lastArgs;
+      pending = false; lastArgs = null;
+      if (call) fn(...call);
+    });
   };
+  later.cancel = () => { lastArgs = null; };
+  return later;
 }
 
 /** Number formatting: fixed decimals, en dash for missing values, thin space before units. */
@@ -2623,7 +2711,7 @@ function createStore(initial) {
       return apply(next, opts.record !== false, keys.length === 1 ? keys[0] : null);
     },
 
-    /** Replace all params (preset load, import, reset). */
+    /** Replace all params (preset load, import, reset). False when nothing changed. */
     load(newParams) {
       return apply(normalizeParams({ ...DEFAULTS, ...migrateParams(newParams) }), true, null);
     },
@@ -2634,7 +2722,9 @@ function createStore(initial) {
       const keys = Object.keys(partial).filter((k) => partial[k] !== view[k]);
       if (!keys.length) return;
       view = { ...view, ...partial };
-      persist();
+      // the running animation moves the fold every frame: that alone must not keep
+      // putting off the save (its last position is saved when it stops)
+      if (!(view.animating && keys.length === 1 && keys[0] === 'compress')) persist();
       emit('view', keys);
     },
 
@@ -2688,7 +2778,7 @@ return Object.freeze({ STORAGE_KEY, VIEW_DEFAULTS, createStore });
 })();
 // ── js/app/share.js ──
 __m["js/app/share.js"] = (() => {
-const { SCHEMA, RENAMED_KEYS, normalizeParams, materialFields } = __m["js/core/params.js"];
+const { SCHEMA, RENAMED_KEYS, normalizeParams, migrateParams, materialFields } = __m["js/core/params.js"];
 // Share links: a design carried in the URL hash.
 //
 //   shareHash(params)            -> '#v=1&n=8&dia=60'   (only values that differ from LINK_BASE)
@@ -2740,6 +2830,9 @@ function shareHash(params) {
     const base = key in LINK_BASE ? LINK_BASE[key] : SCHEMA.find((s) => s.key === key).default;
     if (!same(p[key], base)) q.set(key, typeof p[key] === 'boolean' ? (p[key] ? '1' : '0') : String(p[key]));
   }
+  // a link with a material but none of its values means that material's own values
+  const own = materialFields(p.material);
+  if (q.has('material') && !MATERIAL_VALUES.some((k) => q.has(k)) && MATERIAL_VALUES.some((k) => k in own && !same(own[k], p[k]))) q.set('thick', String(p.thick));
   return `#${q.toString()}`;
 }
 
@@ -2773,7 +2866,7 @@ function readShareHash(hash) {
     else ignored.push(key);
   }
   if ('material' in raw && !MATERIAL_VALUES.some((k) => k in raw)) Object.assign(raw, materialFields(raw.material));
-  return { ok: true, params: normalizeParams({ ...LINK_BASE, ...raw }), ignored };
+  return { ok: true, params: normalizeParams({ ...LINK_BASE, ...migrateParams(raw) }), ignored };
 }
 return Object.freeze({ LIVE_URL, LINK_VERSION, LINK_BASE, shareHash, shareUrl, readShareHash });
 })();
@@ -2828,6 +2921,8 @@ function fire() { cache.clear(); for (const fn of listeners) fn(); }
 if (typeof window !== 'undefined' && window.matchMedia) {
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   if (mq.addEventListener) mq.addEventListener('change', fire);
+  // charts drawn before the web fonts arrived are drawn again with them
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', fire);
   new MutationObserver(fire).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
 }
 
@@ -2837,8 +2932,10 @@ if (typeof window !== 'undefined' && window.matchMedia) {
 const THEME_KEY = 'kresling-studio:v1:theme';
 const THEME_PREFS = ['auto', 'light', 'dark'];
 
+let unsaved = null;            // the choice when the browser blocks storage: lasts for this visit
+
 function themePref() {
-  const v = storage.get(THEME_KEY, 'auto');
+  const v = unsaved || storage.get(THEME_KEY, 'auto');
   return THEME_PREFS.includes(v) ? v : 'auto';
 }
 
@@ -2847,7 +2944,7 @@ function setThemePref(pref) {
   const p = THEME_PREFS.includes(pref) ? pref : 'auto';
   if (p === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', p);
-  storage.set(THEME_KEY, p);   // false in private mode: the choice then lasts for this visit
+  unsaved = storage.set(THEME_KEY, p) ? null : p;
   return p;
 }
 
@@ -3138,6 +3235,7 @@ const { el, fmt, fmtSI, storage, clamp } = __m["js/app/util.js"];
 const { STORAGE_KEY } = __m["js/app/store.js"];
 const { SCHEMA, GROUPS } = __m["js/core/params.js"];
 const { foldedHeightWindow, bistableAngleWindow } = __m["js/core/design.js"];
+const { angleWindow, foldedHeightLimit } = __m["js/core/kresling.js"];
 // Sidebar: the design summary card (key numbers, errors, warnings, notes) and
 // one collapsible group of controls per GROUPS entry, generated from SCHEMA.
 //
@@ -3149,13 +3247,16 @@ const { foldedHeightWindow, bistableAngleWindow } = __m["js/core/design.js"];
 // store updates; a field being typed into is never overwritten.
 //
 // Pure helpers (tested in Node): formatParam(value, step), parseNumber(text),
-// stepDecimals(step), summaryRows(design), messagesOf(design), statusInfo(design).
+// stepDecimals(step), summaryRows(design), messagesOf(design), statusInfo(design),
+// tidyWindow(window), modeSwitchNote(before, after).
 
 
 
 
 
 
+
+const DEG = 180 / Math.PI;
 const GROUPS_KEY = `${STORAGE_KEY}:groups`;
 const DEFAULT_OPEN = { shape: true, floors: true, sheet: true, material: false, analysis: false, fab: false };
 
@@ -3252,6 +3353,29 @@ function statusInfo(design) {
   };
 }
 
+/**
+ * Limits of an open range as text shows them: rounded inwards to as few decimals
+ * as leave room for a value between them. { lo, hi, mid, digits } or null.
+ */
+function tidyWindow(w) {
+  if (!w) return null;
+  for (let digits = 1; digits <= 6; digits++) {
+    const k = 10 ** digits;
+    const lo = Math.ceil((w.lo + 1e-9) * k) / k, hi = Math.floor((w.hi - 1e-9) * k) / k;
+    if (hi - lo > 1.5 / k) return { lo, hi, mid: Math.round(((lo + hi) / 2) * k) / k, digits };
+  }
+  return null;
+}
+
+/** What to tell the user when another design mode could not keep the tube; null when it did. */
+function modeSwitchNote(before, after) {
+  if (!before.valid) return null;
+  const close = (key) => Math.abs(before.states[key].H - after.states[key].H) < 0.05;
+  if (after.valid && before.bistable === after.bistable && close('deployed') && (!before.bistable || close('folded'))) return null;
+  const why = before.bistable ? 'its shape is outside the limits of this mode' : 'it had one stable state, and this mode describes tubes with two';
+  return `The tube changed: ${why}. Undo brings it back.`;
+}
+
 // ── mount ──────────────────────────────────────────────────────────────────
 
 function mountControls(container, app) {
@@ -3303,7 +3427,7 @@ function mountControls(container, app) {
   const angleText = el('span', { id: 'hint-angle' });
   const centreBtn = el('button', { type: 'button', class: 'btn btn-sm', text: 'Centre in bistable window' });
   const hintAngle = el('div', { class: 'hint' }, angleText, centreBtn);
-  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;
+  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;     // winAngle: see tidyWindow
   if (byKey.has('H1')) {
     const c = byKey.get('H1');
     c.root.append(hintH1);
@@ -3316,7 +3440,7 @@ function mountControls(container, app) {
   }
   centreBtn.addEventListener('click', () => {
     if (!winAngle) return;
-    store.setParams({ angle: Math.round(winAngle.mid * 10) / 10 });
+    store.setParams({ angle: winAngle.mid });
   });
 
   container.replaceChildren(summary, ...groupEls);
@@ -3355,7 +3479,7 @@ function mountControls(container, app) {
       'aria-describedby': [unitId, helpId].filter(Boolean).join(' ') || undefined,
     });
     const numBox = el('span', { class: 'num-box' }, box, s.unit ? el('span', { class: 'unit', id: unitId, text: s.unit }) : null);
-    const c = { s, type: 'range', slider, box, numBox };
+    const c = { s, type: 'range', slider, box, numBox, min: s.min, max: s.max };     // min, max: see setBounds
     c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key }, head(s, id), el('div', { class: 'ctl-body' }, slider, numBox));
 
     slider.addEventListener('input', () => {
@@ -3388,7 +3512,12 @@ function mountControls(container, app) {
     const id = `ctl-${s.key}`;
     const sel = el('select', { id, 'aria-describedby': s.help ? `${id}-help` : undefined },
       ...s.options.map(([value, label]) => el('option', { value: String(value), text: label })));
-    sel.addEventListener('change', () => store.setParams({ [s.key]: sel.value }));
+    sel.addEventListener('change', () => {
+      const before = store.design();
+      store.setParams({ [s.key]: sel.value });
+      const note = s.key === 'designBy' ? modeSwitchNote(before, store.design()) : null;
+      if (note) app.toast(note, 'warn');
+    });
     const c = { s, type: 'select', sel };
     c.root = el('div', { class: 'ctl ctl-inline ctl-select', 'data-key': s.key }, head(s, id), sel);
     return c;
@@ -3419,11 +3548,11 @@ function mountControls(container, app) {
       syncRange(c, store.params[s.key], true);
       return;
     }
-    if (raw < s.min || raw > s.max) {
+    if (raw < c.min || raw > c.max) {
       const unit = s.unit ? (s.unit === '°' ? '°' : ` ${s.unit}`) : '';
-      app.toast(`${s.label} is limited to ${formatParam(s.min, s.step)}–${formatParam(s.max, s.step)}${unit}.`, 'warn');
+      app.toast(`${s.label} is limited to ${formatParam(c.min, s.step)}–${formatParam(c.max, s.step)}${unit}.`, 'warn');
     }
-    store.setParams({ [s.key]: clamp(raw, s.min, s.max) });
+    store.setParams({ [s.key]: clamp(raw, c.min, c.max) });
     syncRange(c, store.params[s.key], true);
   }
 
@@ -3433,15 +3562,24 @@ function mountControls(container, app) {
     const base = Number.isFinite(typed) ? typed : store.params[s.key];
     const d = stepDecimals(s.step);
     let v = Math.round((base + dir * s.step * mult) / s.step) * s.step;
-    v = clamp(Number(v.toFixed(d)), s.min, s.max);
+    v = clamp(Number(v.toFixed(d)), c.min, c.max);
     editing.delete(s.key);
     store.setParams({ [s.key]: v });
     syncRange(c, store.params[s.key], true);
   }
 
   // ── sync from the store ──
+  /** Narrow a range control to the values that work with the rest of the design. */
+  function setBounds(c, min, max) {
+    if (c.min === min && c.max === max) return;
+    c.min = min; c.max = max;
+    c.slider.min = min; c.slider.max = max;
+    c.box.setAttribute('aria-valuemin', min);
+    c.box.setAttribute('aria-valuemax', max);
+  }
+
   function setPct(c, v) {
-    const { min, max } = c.s;
+    const { min, max } = c;
     const pct = max > min ? clamp(((v - min) / (max - min)) * 100, 0, 100) : 0;
     c.slider.style.setProperty('--pct', `${pct.toFixed(2)}%`);
   }
@@ -3469,9 +3607,39 @@ function mountControls(container, app) {
     else if (c.box.checked !== Boolean(v)) c.box.checked = Boolean(v);
   }
 
+  /** Crease angles that give two stable states with the rest of the design; by angle, the slider covers just those. */
+  function syncAngleWindow(p) {
+    if (p.designBy === 'heights') return;
+    const byAngle = p.designBy === 'angle', R = p.dia / 2;
+    const key = `${p.designBy}|${p.n}|${p.dia}|${byAngle ? p.H1 : p.hFlat}`;
+    if (key === winAngleKey) return;
+    winAngleKey = key;
+    const w = byAngle ? angleWindow(p.n, R, p.H1) : null;
+    winAngle = tidyWindow(w ? { lo: w.lo * DEG, hi: w.hi * DEG } : bistableAngleWindow(p.n, R, p.hFlat));
+    const c = byKey.get('angle');
+    if (byAngle) setBounds(c, winAngle.lo, winAngle.hi);
+    else setBounds(c, c.s.min, c.s.max);
+  }
+
   function syncHints(p) {
-    const R = p.dia / 2;
-    if (p.designBy === 'heights') {
+    const R = p.dia / 2, d = store.design();
+    const range = () => el('span', { class: 'num', text: `${fmt(winAngle.lo, winAngle.digits)}° – ${fmt(winAngle.hi, winAngle.digits)}°` });
+    if (p.designBy === 'angle') {
+      const top = foldedHeightLimit(p.n, R, p.angle / DEG), max = byKey.get('H1').s.max;
+      const ok = top !== null && p.H1 < top;
+      hintH1.className = ok ? 'hint' : 'hint bad';
+      if (top === null) hintH1.textContent = 'No folded height works at this crease angle.';
+      else {
+        hintH1.replaceChildren(ok ? 'At this angle, both states exist for' : 'Too high for this angle: both states need', ' ',
+          el('span', { class: 'num', text: top > max ? `0 ≤ H1 ≤ ${max} mm` : `0 ≤ H1 < ${fmt(top, 2)} mm` }));
+      }
+      hintAngle.className = d.valid ? 'hint' : 'hint bad';
+      if (d.valid) {
+        angleText.replaceChildren('Deployed floor height ', el('span', { class: 'num', text: `${fmt(d.states.deployed.H, 2)} mm` }), '. Bistable for ', range());
+      } else angleText.replaceChildren('Bistable only for ', range());
+      centreBtn.hidden = d.valid;
+      centreBtn.disabled = false;
+    } else if (p.designBy === 'heights') {
       const key = `${p.n}|${p.dia}|${p.H0}`;
       if (key !== winH1Key) { winH1Key = key; winH1 = foldedHeightWindow(p.n, R, p.H0); }
       const lo = winH1.min < 1e-3 ? 0 : winH1.min;
@@ -3481,14 +3649,11 @@ function mountControls(container, app) {
         ok ? 'Both states exist for' : 'Outside the window: both states need',
         ' ', el('span', { class: 'num', text: `${lo === 0 ? '0' : fmt(lo, 2)} ≤ H1 < ${fmt(p.H0, 2)} mm` }));
     } else {
-      const key = `${p.n}|${p.dia}|${p.hFlat}`;
-      if (key !== winAngleKey) { winAngleKey = key; winAngle = bistableAngleWindow(p.n, R, p.hFlat); }
+      centreBtn.hidden = false;
       if (winAngle) {
-        const inside = p.angle >= winAngle.lo - 1e-9 && p.angle <= winAngle.hi + 1e-9;
-        hintAngle.className = inside ? 'hint' : 'hint bad';
-        angleText.replaceChildren(inside ? 'Bistable for' : 'Bistable only for', ' ',
-          el('span', { class: 'num', text: `${fmt(winAngle.lo, 1)}° – ${fmt(winAngle.hi, 1)}°` }));
-        centreBtn.disabled = Math.abs(p.angle - Math.round(winAngle.mid * 10) / 10) < 1e-9;
+        hintAngle.className = d.bistable ? 'hint' : 'hint bad';
+        angleText.replaceChildren(d.bistable ? 'Bistable for ' : 'Bistable only for ', range());
+        centreBtn.disabled = Math.abs(p.angle - winAngle.mid) < 1e-9;
       } else {
         hintAngle.className = 'hint bad';
         angleText.textContent = 'No crease angle gives two stable states at this strip height and diameter.';
@@ -3515,6 +3680,7 @@ function mountControls(container, app) {
 
   function sync() {
     const p = store.params;
+    syncAngleWindow(p);                 // before the values: it sets the angle slider's ends
     for (const c of controls) syncControl(c, p);
     syncHints(p);
     syncSummary();
@@ -3526,7 +3692,7 @@ function mountControls(container, app) {
     setActive() {},
   };
 }
-return Object.freeze({ stepDecimals, formatParam, parseNumber, summaryRows, messagesOf, statusInfo, mountControls });
+return Object.freeze({ stepDecimals, formatParam, parseNumber, summaryRows, messagesOf, statusInfo, tidyWindow, modeSwitchNote, mountControls });
 })();
 // ── js/export/json.js ──
 __m["js/export/json.js"] = (() => {
@@ -3618,7 +3784,10 @@ function readDesignFile(text) {
   if (!keys.some((k) => KNOWN.has(k))) {
     return { ok: false, error: `No ${APP_NAME} design parameters found in this file.` };
   }
-  return { ok: true, params: normalizeParams(raw), ignored: keys.filter((k) => !KNOWN.has(k)), source: 'studio', notes: [] };
+  // Every file this app writes says how the shape is given; one that does not was
+  // written by hand when two heights were the default.
+  const shaped = Object.prototype.hasOwnProperty.call(raw, 'designBy') ? raw : { ...raw, designBy: 'heights' };
+  return { ok: true, params: normalizeParams(shaped), ignored: keys.filter((k) => !KNOWN.has(k)), source: 'studio', notes: [] };
 }
 
 // A Kresling-crease-Gen preset gives the sheet height of one stack unit; this
@@ -3797,15 +3966,16 @@ async function openDesignFile(app, file) {
   try {
     const res = readDesignFile(await file.text());
     if (!res.ok) { app.toast(`Could not open ${file.name}: ${res.error}`, 'error'); return false; }
-    app.store.load(res.params);
+    const changed = app.store.load(res.params);
+    const back = changed ? 'Undo goes back.' : 'It is the design that was on screen already.';
     // say what was converted, limited or left out: a plain "Opened" would hide it
     const said = [...(res.notes || [])];
     if (res.ignored && res.ignored.length) {
       const names = res.ignored.slice(0, 6).join(', ') + (res.ignored.length > 6 ? ', …' : '');
       said.push(`Not used by this app and left out: ${names}.`);
     }
-    if (!said.length) app.toast(`Opened ${file.name}. Undo goes back.`, 'ok');
-    else app.toast(`Opened ${file.name}. ${said.join(' ')} Undo goes back.`, res.source === 'crease-gen' && res.drawable !== false ? 'info' : 'warn', { timeout: 0 });
+    if (!said.length) app.toast(`Opened ${file.name}. ${back}`, 'ok');
+    else app.toast(`Opened ${file.name}. ${said.join(' ')} ${back}`, res.source === 'crease-gen' && res.drawable !== false ? 'info' : 'warn', { timeout: 0 });
     return true;
   } catch (e) {
     app.toast(`Could not read ${file.name}.`, 'error');
@@ -3994,8 +4164,9 @@ function mountToolbar(container, app, { onHelp } = {}) {
   }
   presetBtn.addEventListener('click', () => (pop.hidden ? openPop() : closePop()));
   document.addEventListener('pointerdown', (e) => { if (!pop.hidden && !presets.contains(e.target)) closePop(); });
+  // on the page, not the menu: after saving or deleting, the focused item is gone
+  document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !pop.hidden) { closePop(); presetBtn.focus(); } });
   pop.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape') { e.stopPropagation(); closePop(); presetBtn.focus(); return; }
     if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
       const items = [...pop.querySelectorAll('.pop-item, .pop-del, .pop-form input, .pop-form button')];
       const i = items.indexOf(document.activeElement);
@@ -4017,9 +4188,9 @@ function mountToolbar(container, app, { onHelp } = {}) {
     const params = store.params;
     const builtIn = el('ul', { class: 'pop-list' }, ...Object.entries(PRESETS).map(([key, pr]) => el('li', {},
       item(pr.label, matches(params, pr.params), () => {
-        store.load({ ...DEFAULTS, ...pr.params });
+        const changed = store.load({ ...DEFAULTS, ...pr.params });
         closePop();
-        app.toast(`Loaded "${pr.label}". Undo goes back.`, 'ok');
+        app.toast(changed ? `Loaded "${pr.label}". Undo goes back.` : `"${pr.label}" is the design on screen already.`, 'ok');
       }))));
     const saved = store.userPresets();
     const names = Object.keys(saved).sort((a, b) => a.localeCompare(b));
@@ -4032,6 +4203,7 @@ function mountToolbar(container, app, { onHelp } = {}) {
             store.deleteUserPreset(name);
             app.toast(`Deleted "${name}".`, 'info');
             renderPop();
+            pop.querySelector('.pop-form input').focus();
             return;
           }
           del.setAttribute('data-armed', 'true');
@@ -4039,9 +4211,9 @@ function mountToolbar(container, app, { onHelp } = {}) {
           setTimeout(() => { if (del.isConnected) { del.removeAttribute('data-armed'); del.innerHTML = ICONS.trash; } }, 3000);
         });
         return el('li', { class: 'pop-row' }, item(name, matches(params, saved[name]), () => {
-          store.load(saved[name]);
+          const changed = store.load(saved[name]);
           closePop();
-          app.toast(`Loaded "${name}".`, 'ok');
+          app.toast(changed ? `Loaded "${name}". Undo goes back.` : `"${name}" is the design on screen already.`, 'ok');
         }), del);
       }))
       : el('p', { class: 'pop-empty muted', text: 'Designs you save here stay in this browser.' });
@@ -4056,6 +4228,7 @@ function mountToolbar(container, app, { onHelp } = {}) {
       if (store.saveUserPreset(name)) {
         app.toast(`Saved "${name}" in this browser.`, 'ok');
         renderPop();
+        pop.querySelector('.pop-form input').focus();
       } else app.toast('This browser blocked saving (private mode?). Use Save design instead.', 'warn');
     });
 
@@ -4234,7 +4407,8 @@ __m["js/core/mold.js"] = (() => {
 // The plates are made for the sheet AS PRINTED: crease positions follow the
 // print scale (params.scale), so a sheet printed at 50% gets plates at 50%.
 // Ridge height, width and the corner clearance are tool sizes in mm and do not
-// scale. Ridges stop `gap` short of each end so vertices are not crushed.
+// scale. Ridges stop `gap` short of each end so vertices are not crushed; a crease too
+// short for that keeps a ridge and gets less clearance (gapReduced counts those).
 // The ridge width is limited to RIDGE_FILL x the smallest distance between
 // neighbouring parallel creases (as printed), so ridges never merge into a block.
 // Each plate also carries a low border along the sheet outline (BORDER_HEIGHT x
@@ -4245,7 +4419,7 @@ __m["js/core/mold.js"] = (() => {
 // Plate frame: mm, origin at the plate corner, y up (same sense as the pattern).
 //
 //   moldLayout(pattern, params) -> {
-//     w, h, margin, scale (fraction), base, ridgeH, gap,
+//     w, h, margin, scale (fraction), base, ridgeH, gap, gapReduced,
 //     ridgeW (used), ridgeWRequested, ridgeClamped, spacing (mm as printed, or null),
 //     mountain: [{ a:[x,y], b:[x,y] }], valley: [{ a, b }],
 //     border: [{ a, b }]           the sheet outline (same on both plates), less any edge in
@@ -4276,19 +4450,20 @@ function moldLayout(pattern, params) {
   const ridgeW = spacing === null ? requested : Math.min(requested, Math.max(MIN_RIDGE_W, RIDGE_FILL * spacing));
   const ridgeClamped = ridgeW < requested - 1e-9;
 
+  let gapReduced = 0;
   const shorten = (s) => {
     const A = toPlate(s.a), B = toPlate(s.b);
     const dx = B[0] - A[0], dy = B[1] - A[1];
     const L = Math.hypot(dx, dy);
-    if (L - 2 * gap < Math.max(ridgeW, 0.5)) return null;
+    const g = Math.min(gap, Math.max(0, (L - Math.max(ridgeW, 0.5)) / 2));
+    if (g < gap - 1e-9) gapReduced++;
     const ux = dx / L, uy = dy / L;
-    return { a: [A[0] + ux * gap, A[1] + uy * gap], b: [B[0] - ux * gap, B[1] - uy * gap] };
+    return { a: [A[0] + ux * g, A[1] + uy * g], b: [B[0] - ux * g, B[1] - uy * g] };
   };
   const mountain = [], valley = [];
   for (const s of pattern.segments) {
     if (s.kind === 'cut') continue;
     const r = shorten(s);
-    if (!r) continue;
     if (s.kind === 'mountain') mountain.push(r);
     else valley.push({ a: [w - r.a[0], r.a[1]], b: [w - r.b[0], r.b[1]] });
   }
@@ -4311,7 +4486,7 @@ function moldLayout(pattern, params) {
   });
   return {
     w, h, margin, scale: k,
-    base: params.moldBase, ridgeH: params.ridgeH, gap,
+    base: params.moldBase, ridgeH: params.ridgeH, gap, gapReduced,
     ridgeW, ridgeWRequested: requested, ridgeClamped, spacing,
     mountain, valley,
     border, borderDropped, borderH: BORDER_HEIGHT * params.ridgeH, borderW,
@@ -4332,6 +4507,9 @@ function moldNotes(layout) {
   if (layout.ridgeClamped) {
     out.push(`Ridge width reduced from ${trim(layout.ridgeWRequested)} to ${trim(layout.ridgeW)} mm: neighbouring creases are only ${trim(layout.spacing)} mm apart.`);
   }
+  if (layout.gapReduced) {
+    out.push(`Corner clearance reduced on ${layout.gapReduced} of ${layout.mountain.length + layout.valley.length} creases: they are too short for ${trim(layout.gap)} mm at each end.`);
+  }
   for (const side of layout.borderDropped || []) {
     out.push(`No border ridge along the ${side} edge: the ${side} ring is only ${trim(layout.rings[side])} mm wide as printed.`);
   }
@@ -4347,11 +4525,31 @@ const { APP_NAME, APP_VERSION } = __m["js/core/params.js"];
 //   LEGEND -> [{ kind: 'mountain'|'valley'|'end'|'glue'|'cut', label }]   every entry
 //   legendFor(pattern) -> the entries that appear on this sheet ('end' only with
 //     end rings, labelled with their fold direction; 'glue' only with seam strips)
-//   SCALE_BAR_MM = 50
+//   scaleBar(layout) -> { mm, len }: pattern length and printed length (mm) of the scale
+//     bar on this print; barIn(width, scale) -> the same for an info box `width` mm wide
+//   INFO_PAD, legendMargin(layout): space inside the info box, margin of the legend page
 
 
 
 const SCALE_BAR_MM = 50;
+const INFO_PAD = 2.5;
+
+/** Margin of the legend page: keeps clear of the printer's own margin. */
+function legendMargin(layout) {
+  return Math.max(layout.margin, 8);
+}
+
+/** 50 mm of pattern, shortened in 10 mm steps only where the info box is too narrow. */
+function barIn(width, scale) {
+  const avail = width - 2 * INFO_PAD;
+  const mm = SCALE_BAR_MM * scale <= avail + 1e-6 ? SCALE_BAR_MM : Math.max(10, Math.floor(avail / scale / 10) * 10);
+  return { mm, len: mm * scale };
+}
+
+/** The scale bar as printed: every text that names its length takes it from here. */
+function scaleBar(layout) {
+  return barIn(layout.info ? layout.info.w : layout.page.w - 2 * legendMargin(layout), layout.scale);
+}
 
 const LEGEND = [
   { kind: 'mountain', label: 'Mountain fold' },
@@ -4392,18 +4590,19 @@ function infoLines(design, pattern, layout) {
     lines.push({ kind: 'data', text: `Creases: polygon ${f2(design.a)} · long ${f2(design.strip.b)} · short ${f2(design.strip.c)} mm · angle ${f2(design.strip.angleDeg)}°` });
   }
   const scale = layout ? layout.scale * 100 : p.scale;
+  const bar = layout ? scaleBar(layout).len : (SCALE_BAR_MM * scale) / 100;
   // the drawing already carries the scale, so the printer always prints at 100 %
   const drawn = Math.abs(scale - 100) > 1e-9 ? ` The sheet is drawn at ${f1(scale)}%.` : '';
-  lines.push({ kind: 'note', text: `Print at 100% (actual size), no "fit to page".${drawn} The bar should measure ${f1((SCALE_BAR_MM * scale) / 100)} mm. Printed side = outside of the tube.` });
+  lines.push({ kind: 'note', text: `Print at 100% (actual size), no "fit to page".${drawn} The bar should measure ${f1(bar)} mm. Printed side = outside of the tube.` });
   lines.push({ kind: 'note', text: `${APP_NAME} ${APP_VERSION}` });
   return lines;
 }
-return Object.freeze({ SCALE_BAR_MM, LEGEND, legendFor, infoLines });
+return Object.freeze({ INFO_PAD, legendMargin, barIn, scaleBar, LEGEND, legendFor, infoLines });
 })();
 // ── js/export/svg.js ──
 __m["js/export/svg.js"] = (() => {
 const { PRINT, DASH } = __m["js/ui/theme.js"];
-const { infoLines, legendFor, SCALE_BAR_MM } = __m["js/core/info.js"];
+const { infoLines, legendFor, legendMargin, barIn, INFO_PAD } = __m["js/core/info.js"];
 const { INFO_H, TILE_OVERLAP } = __m["js/core/layout.js"];
 // Printable sheet of the crease pattern: one drawing model (the "scene") shared
 // by the SVG, PDF and PNG exporters, plus its SVG serialisation.
@@ -4466,7 +4665,6 @@ const BAR_LABEL_SIZE = 2.2;
 const TILE_LABEL_SIZE = 2.6;
 const LEAD = 1.32;            // line advance / font size
 const ASC = 0.74;             // line top to baseline / font size
-const PAD = 2.5;              // inside the info frame
 const FIT_STEPS = [1, 0.92, 0.84, 0.76, 0.68, 0.6];
 
 /** Which exported layer a pattern segment belongs to. */
@@ -4548,7 +4746,7 @@ function infoScene(design, pattern, layout) {
   checkInput(design, pattern, layout);
   const lines = infoLines(design, pattern, layout);
   const { page, scale } = layout;
-  const m = Math.max(layout.margin, 8);                  // keep clear of the printer's own margin
+  const m = legendMargin(layout);
   const outline = `${trim(pattern.width * scale)} × ${trim(pattern.height * scale)} mm`;
   const more = [{ kind: 'data', text: `Sheet outline as printed: ${outline}.` }];
   if (!layout.fits) {
@@ -4801,7 +4999,7 @@ function clipToRect(x1, y1, x2, y2, r) {
 
 // Info box: text lines, legend swatches and the scale bar, shrunk to fit the box.
 function infoItems(R, lines, legend, scale, styles) {
-  const box = { x: R.x + PAD, y: R.y + PAD, w: R.w - 2 * PAD, h: R.h - 2 * PAD };
+  const box = { x: R.x + INFO_PAD, y: R.y + INFO_PAD, w: R.w - 2 * INFO_PAD, h: R.h - 2 * INFO_PAD };
   const frame = { type: 'rect', x: R.x, y: R.y, w: R.w, h: R.h, stroke: PRINT.tab, width: MARK_W };
   if (box.w < 20 || box.h < 4) return [frame];
   let res = null;
@@ -4812,7 +5010,7 @@ function infoItems(R, lines, legend, scale, styles) {
   const limit = box.y + box.h + 0.5;
   const kept = res.placed.filter((p) => p.bottom <= limit);
   const used = Math.max(0, ...kept.map((p) => p.bottom)) - box.y;
-  frame.h = Math.min(R.h, Math.max(used, 0) + 2 * PAD);
+  frame.h = Math.min(R.h, Math.max(used, 0) + 2 * INFO_PAD);
   return [frame, ...kept.map((p) => p.item)];
 }
 
@@ -4823,19 +5021,13 @@ function composeInfo(box, lines, legend, scale, styles, f) {
   const swatch = Math.min(20, Math.max(8, 12.32 * scale));   // about two dash-dot periods
   const labelW = Math.max(...legend.map((e) => textWidth(e.label, legendSize)));
   const cellW = swatch + 1.5 + labelW + 3.5;
-  // scale bar: SCALE_BAR_MM of pattern, shortened in 10 mm steps only if the column is too narrow
-  const barFor = (avail) => {
-    let mm = SCALE_BAR_MM;
-    if (mm * scale > avail) mm = Math.max(10, Math.floor(avail / scale / 10) * 10);
-    const label = `${trim(mm * scale)} mm`;
-    return { mm, len: mm * scale, label, w: Math.max(mm * scale, textWidth(label, labelSize)) };
-  };
-  let bar = barFor(Infinity);
+  const bar = barIn(box.w + 2 * INFO_PAD, scale);
+  bar.label = `${trim(bar.len)} mm`;
+  bar.w = Math.max(bar.len, textWidth(bar.label, labelSize));
   const legend2 = 2 * cellW - 3.5;
   const gW = Math.max(legend2, bar.w);
   const two = box.w >= 120 && gW <= 0.55 * box.w;      // text left, legend + bar right
   const textW = two ? box.w - gW - 5 : box.w;
-  if (!two) bar = barFor(box.w);
   const cols = two ? 2 : Math.max(1, Math.min(legend.length, Math.floor((box.w + 3.5) / cellW)));
 
   let y = box.y;
@@ -5526,7 +5718,9 @@ function point(tube, [ring, i]) {
  *   mode 'uniform': every floor at the same height, from deployed (0) to folded (1)
  *   mode 'sequential': floors collapse one after another, top floor first
  *   phiOfH(H): relaxed twist at floor height H (from the energy analysis). If
- *   omitted, the twist is interpolated linearly between the two states.
+ *   omitted, the twist is interpolated linearly between the two states. At both ends
+ *   of the fold the tube has the state's own twist: creases that rest elsewhere pull
+ *   the relaxed twist away from it, and that difference is faded in over the fold.
  * Monostable designs (no folded state) compress to 40% of the deployed height.
  */
 function foldStates(design, compress, mode = 'uniform', phiOfH = null) {
@@ -5536,10 +5730,11 @@ function foldStates(design, compress, mode = 'uniform', phiOfH = null) {
   const H0 = dep.H;
   const H1 = fol && fol.ok ? fol.H : 0.4 * H0;
   const phi1 = fol && fol.ok ? fol.phi : dep.phi;
+  const off0 = phiOfH ? dep.phi - phiOfH(H0) : 0;
+  const off1 = phiOfH && fol && fol.ok ? fol.phi - phiOfH(H1) : 0;
   const at = (u) => {
     const H = H0 + (H1 - H0) * u;
-    const phi = phiOfH ? phiOfH(H) : dep.phi + (phi1 - dep.phi) * u;
-    return [H, phi];
+    return [H, phiOfH ? phiOfH(H) + off0 * (1 - u) + off1 * u : dep.phi + (phi1 - dep.phi) * u];
   };
   const c = Math.min(1, Math.max(0, compress));
   const Hs = [], phis = [];
@@ -5566,6 +5761,7 @@ const { APP_NAME } = __m["js/core/params.js"];
 //   tubeSTL(design, { compress = 0, mode = 'uniform', wall, phiOfH, endRings }) -> ArrayBuffer
 //       endRings: end-ring heights (mm), one number for both or { bottom, top }; default the
 //       sheet's (params.ringBottom, params.ringTop); 0 = none
+//   tubeNotes(mesh) -> string[]    where the wall differs from what was asked
 //   moldSTL(layout, which) -> ArrayBuffer      layout from moldLayout(); which 'mountain' | 'valley'
 //   meshStats(buffer) -> { triangles, volume (mm³, signed), area (mm²), watertight,
 //                          bbox: { min: [x,y,z], max: [x,y,z], size: [x,y,z] } | null,
@@ -5641,6 +5837,16 @@ const MIN_WALL = 0.01;                // mm, the clear-radius cap never goes bel
 function tubeSTL(design, opts = {}) {
   const mesh = tubeMesh(design, opts);
   return binarySTL(mesh, mesh.header);
+}
+
+/** What a tube mesh does not have as asked: short sentences for messages and the README. */
+function tubeNotes(mesh) {
+  const out = [];
+  if (mesh.clamped) out.push(`Wall reduced from ${trimNum(mesh.wallRequested)} to ${trimNum(mesh.wall)} mm so the bore stays open.`);
+  if (mesh.thickness.min < SPLIT_BELOW * mesh.wall) {
+    out.push(`The wall is only ${mesh.thickness.min.toFixed(2)} mm at its thinnest, not ${trimNum(mesh.wall)} mm: the folds are too close together for a full wall. Check it in your slicer.`);
+  }
+  return out;
 }
 
 function tubeMesh(design, opts = {}) {
@@ -6253,7 +6459,7 @@ function positiveOr(x, fallback) {
   const v = Number(x);
   return x !== null && x !== undefined && x !== '' && Number.isFinite(v) && v > 0 ? v : fallback;
 }
-return Object.freeze({ MOLD_SINK, WALL_CLEAR_MAX, MITER_MAX, SPLIT_BELOW, tubeSTL, tubeMesh, moldSTL, moldMesh, binarySTL, meshStats });
+return Object.freeze({ MOLD_SINK, WALL_CLEAR_MAX, MITER_MAX, SPLIT_BELOW, tubeSTL, tubeNotes, tubeMesh, moldSTL, moldMesh, binarySTL, meshStats });
 })();
 // ── js/physics/mechanics.js ──
 __m["js/physics/mechanics.js"] = (() => {
@@ -6299,10 +6505,16 @@ function wrapAngle(x) {
  * current sides cur = [AB, BC, CA].
  *
  * epsCr (optional): compressive buckling strain of the panel. A thin panel
- * cannot carry more compression than its plate-buckling stress; past that it
- * wrinkles and carries a constant stress. With epsCr set, each principal
- * strain below -epsCr is capped and the extra shortening costs only that
- * plateau stress (energy stays C1). Without it the panel is a plain
+ * cannot carry more compression than its plate-buckling stress E epsCr; past
+ * that it wrinkles and carries just that stress. So the cap is on each principal
+ * STRESS: pulled one way, a panel narrows by nu x the stretch without any
+ * compression, and must not be charged for it. With S = (1 - nu^2) epsCr and
+ * principal strains e1 >= e2:
+ *   e2 >= -S - nu e1              no wrinkles: the plain membrane
+ *   below, e1 >= -(1 - nu) epsCr  wrinkled across e2: energy of the panel at
+ *                                 e2 = -S - nu e1 plus the plateau stress x the rest
+ *   below both                    wrinkled both ways
+ * Energy and stress are continuous. Without epsCr the panel is a plain
  * St Venant–Kirchhoff membrane: an upper bound that ignores buckling.
  */
 function makeCST(rest, { E, nu, t }, epsCr = null) {
@@ -6314,6 +6526,8 @@ function makeCST(rest, { E, nu, t }, epsCr = null) {
   const Minv = inv3(edges.map(([x, y]) => [x * x, y * y, 2 * x * y]));
   const k = (E * t * area) / (2 * (1 - nu * nu));
   const r2 = [l0 * l0, l1 * l1, l2 * l2];
+  const S = (1 - nu * nu) * epsCr, both = -(1 - nu) * epsCr;      // used with epsCr only
+  const plain = (x, y) => x * x + y * y + 2 * nu * x * y;
   function strain(cur) {
     const d0 = (cur[0] * cur[0] - r2[0]) / 2, d1 = (cur[1] * cur[1] - r2[1]) / 2, d2 = (cur[2] * cur[2] - r2[2]) / 2;
     return [
@@ -6330,11 +6544,12 @@ function makeCST(rest, { E, nu, t }, epsCr = null) {
     }
     const m = (gxx + gyy) / 2, r = Math.hypot((gxx - gyy) / 2, gxy);
     const e1 = m + r, e2 = m - r;
-    const c1 = Math.max(e1, -epsCr), c2 = Math.max(e2, -epsCr);
-    const x1 = Math.max(0, -e1 - epsCr), x2 = Math.max(0, -e2 - epsCr);
-    return k * (c1 * c1 + c2 * c2 + 2 * nu * c1 * c2 + 2 * epsCr * (x1 + x2));
+    const edge = -S - nu * e1;                    // e2 at which wrinkling starts
+    if (e2 >= edge) return k * plain(e1, e2);
+    if (e1 >= both) return k * (plain(e1, edge) + 2 * S * (edge - e2));
+    return k * (plain(both, both) + 2 * S * (2 * both - e1 - e2));
   }
-  /** Most compressive principal membrane stress (MPa, negative = compression). */
+  /** Most compressive principal membrane stress (MPa, negative = compression), as if nothing wrinkled. */
   function minPrincipalStress(cur) {
     const [gxx, gyy, gxy] = strain(cur);
     const f = E / (1 - nu * nu);
@@ -6404,15 +6619,22 @@ function makeFloorModel(geo, mat, opts = {}) {
 /** Fold angles (rad, + mountain) of the three crease families in the symmetric state (H, phi). */
 function foldAnglesSym(model, H, phi) {
   const { n, R, stacking } = model;
-  const P = (i) => ringVertex(R, n, i, 0, 0);
-  const Q = (i) => ringVertex(R, n, i, H, phi);
-  const long = foldAngle(P(0), Q(0), Q(-1), P(1));
-  const short = foldAngle(P(0), Q(-1), P(-1), Q(0));
+  const ca = Math.cos(TAU / n), sa = Math.sin(TAU / n), cp = Math.cos(phi), sp = Math.sin(phi);
+  // Flat on itself a crease is folded by 180 deg, and rounding would pick +180 or
+  // -180; a hair above, the sign is the one the crease has on its way down.
+  H = Math.max(H, 1e-6 * R);
+  // corners -1, 0, 1 of the lower ring (P) and of the upper one (Q), turned by phi
+  const Pm = [R * ca, -R * sa, 0], P0 = [R, 0, 0], P1 = [R * ca, R * sa, 0];
+  const Q0 = [R * cp, R * sp, H];
+  const Qm = [R * (cp * ca + sp * sa), R * (sp * ca - cp * sa), H];
+  const Q1 = [R * (cp * ca - sp * sa), R * (sp * ca + cp * sa), H];
+  const long = foldAngle(P0, Q0, Qm, P1);
+  const short = foldAngle(P0, Qm, Pm, Q0);
   // ring Q: lower triangle (P1, Q1, Q0); upper triangle depends on stacking
   const S = stacking === 'helical'
-    ? ringVertex(R, n, 0, 2 * H, 2 * phi)        // (Q0, Q1, S0) of a same-handed floor
-    : ringVertex(R, n, 1, 2 * H, 0);             // (Q0, Q1, S1) of the mirrored floor
-  const ring = foldAngle(Q(0), Q(1), S, P(1));
+    ? [R * (cp * cp - sp * sp), 2 * R * sp * cp, 2 * H]   // (Q0, Q1, S0) of a same-handed floor
+    : [R * ca, R * sa, 2 * H];                            // (Q0, Q1, S1) of the mirrored floor
+  const ring = foldAngle(Q0, Q1, S, P1);
   return { long, short, ring };
 }
 
@@ -6438,7 +6660,7 @@ function floorEnergy(model, H, phi) {
   return { total: membrane + hinge, membrane, hinge, b, c };
 }
 
-function golden(f, lo, hi, iters = 48) {
+function golden(f, lo, hi, iters) {
   const g = (Math.sqrt(5) - 1) / 2;
   let x1 = hi - g * (hi - lo), x2 = lo + g * (hi - lo);
   let f1 = f(x1), f2 = f(x2);
@@ -6449,33 +6671,50 @@ function golden(f, lo, hi, iters = 48) {
   return f1 < f2 ? { x: x1, f: f1 } : { x: x2, f: f2 };
 }
 
-/** Twist that minimises the floor energy at fixed height H (ends free to rotate). */
-function relaxTwist(model, H, phiLo, phiHi, scan = 72) {
+/** Twists at which the long or the short creases keep their length at height H. */
+function unstretchedTwists(model, H) {
+  const { n, R, b0, c0 } = model;
+  const turn = (len) => 2 * Math.asin(Math.sqrt((len * len - H * H) / (4 * R * R)));   // NaN when H is out of reach
+  const c = turn(c0);
+  return [turn(b0), TAU / n + c, TAU / n - c].filter((p) => p > 1e-4 && p < Math.PI - 1e-4);
+}
+
+/**
+ * Twist that minimises the floor energy at fixed height H (ends free to rotate).
+ * The whole half turn is scanned: far from the rigid heights the best twist can be far
+ * from both rigid twists. A thin sheet is much stiffer in stretch than in bending, so a
+ * valley can be narrower than the scan step. So the three lowest valleys of the scan are
+ * searched, not only the lowest, and also the twists where a crease is unstretched.
+ */
+function relaxTwist(model, H, scan = 120) {
   const E = (p) => floorEnergy(model, H, p).total;
+  const phiLo = 1e-4, phiHi = Math.PI - 1e-4;
   let best = phiLo, bestE = Infinity;
-  const step = (phiHi - phiLo) / scan;
+  const step = (phiHi - phiLo) / scan, seen = [], valleys = [];
+  for (let k = 0; k <= scan; k++) seen.push(E(phiLo + k * step));
   for (let k = 0; k <= scan; k++) {
-    const p = phiLo + k * step;
-    const e = E(p);
-    if (e < bestE) { bestE = e; best = p; }
+    if ((k === 0 || seen[k] <= seen[k - 1]) && (k === scan || seen[k] < seen[k + 1])) valleys.push(k);
+    if (seen[k] < bestE) { bestE = seen[k]; best = phiLo + k * step; }
   }
-  const r = golden(E, Math.max(phiLo, best - step), Math.min(phiHi, best + step));
-  return r.f <= bestE ? { phi: r.x, E: r.f } : { phi: best, E: bestE };
+  valleys.sort((i, j) => seen[i] - seen[j]);
+  const search = (at, reach, iters) => {
+    const r = golden(E, Math.max(phiLo, at - reach), Math.min(phiHi, at + reach), iters);
+    if (r.f < bestE) { bestE = r.f; best = r.x; }
+  };
+  valleys.slice(0, 3).forEach((k, i) => search(phiLo + k * step, step, i ? 26 : 40));
+  for (const p of unstretchedTwists(model, H)) search(p, step / 2, 26);
+  return { phi: best, E: bestE };
 }
 
 /**
  * Energy landscape along axial compression with free twist.
- *   states: rigid states from rigidStates() (used to bracket the twist range)
  * Returns samples plus detected minima/maxima, barrier and snap forces.
  */
-function energyPath(model, states, { Hmin = 0, Hmax, samples = 241, scan = 72 } = {}) {
-  const phis = states.map((s) => s.phi);
-  const phiLo = Math.max(1e-4, Math.min(...phis) - 0.6);
-  const phiHi = Math.min(Math.PI - 1e-4, Math.max(...phis) + 0.6);
+function energyPath(model, { Hmin = 0, Hmax, samples = 241, scan = 120 } = {}) {
   const H = [], phi = [], E = [], F = [], membrane = [], hinge = [];
   for (let k = 0; k < samples; k++) {
     const h = Hmin + ((Hmax - Hmin) * k) / (samples - 1);
-    const r = relaxTwist(model, h, phiLo, phiHi, scan);
+    const r = relaxTwist(model, h, scan);
     const parts = floorEnergy(model, h, r.phi);
     H.push(h); phi.push(r.phi); E.push(r.E); membrane.push(parts.membrane); hinge.push(parts.hinge);
   }
@@ -6659,7 +6898,7 @@ const { TAU } = __m["js/core/kresling.js"];
 // (stiff panels on monostable designs produce such artefacts).
 //
 //   energyAnalysis(design) -> EnergyResult (docs/ARCHITECTURE.md §5)              memoised
-//   energyAnalysisWith(design, { samples = 241, scan = 72, hinges = true })
+//   energyAnalysisWith(design, { samples = 241, scan = 120, hinges = true })
 //       -> EnergyResult, not memoised (coarser paths for sweeps and the
 //          explorer; hinges: false leaves only the membranes)
 //   phiAtHeightFn(design) -> (H) => phi, or null when invalid          memoised
@@ -6735,16 +6974,17 @@ function errorReason(e) {
   return `The mechanics model failed for this design (${e && e.message ? e.message : e}).`;
 }
 
+/** Resolution for many designs at a time (explorer, thickness sweep). */
+const QUICK = { samples: 81, scan: 36 };
+
 /** Energy path with chosen resolution; see the header for the result. */
-function energyAnalysisWith(design, { samples = 241, scan = 72, hinges = true } = {}) {
+function energyAnalysisWith(design, { samples = 241, scan = 120, hinges = true } = {}) {
   const bad = invalidResult(design);
   if (bad) return bad;
   try {
     const model = floorModel(design, { hinges });
-    const { deployed, folded } = design.states;
-    const Hmax = HMAX_FACTOR * deployed.H;
-    const rigid = folded.ok ? [deployed, folded] : [deployed];
-    const path = energyPath(model, rigid, { Hmin: 0, Hmax, samples: Math.max(3, samples | 0), scan: Math.max(4, scan | 0) });
+    const Hmax = HMAX_FACTOR * design.states.deployed.H;
+    const path = energyPath(model, { Hmin: 0, Hmax, samples: Math.max(3, samples | 0), scan: Math.max(4, scan | 0) });
     const strain = path.H.map((H, k) => peakPanelStrain(model, H, path.phi[k]));
     const limit = design.params.strainMax / 100;
     let wells = path;
@@ -6807,22 +7047,23 @@ const phiAtHeightFn = memoByParams((design) => {
     return phi[k] + (phi[k + 1] - phi[k]) * (u - k);
   };
 });
-return Object.freeze({ MEMO_SIZE, HMAX_FACTOR, memoByParams, invalidResult, floorModel, peakPanelStrain, energyAnalysisWith, energyAnalysis, strainCheckOf, strainCheck, phiAtHeightFn });
+return Object.freeze({ MEMO_SIZE, HMAX_FACTOR, memoByParams, invalidResult, floorModel, peakPanelStrain, QUICK, energyAnalysisWith, energyAnalysis, strainCheckOf, strainCheck, phiAtHeightFn });
 })();
 // ── js/ui/actions.js ──
 __m["js/ui/actions.js"] = (() => {
 const { el, fileStem, fmt } = __m["js/app/util.js"];
 const { autoFitPercent, layoutPattern } = __m["js/core/layout.js"];
 const { moldLayout, moldNotes } = __m["js/core/mold.js"];
+const { scaleBar } = __m["js/core/info.js"];
 const { APP_NAME, APP_VERSION } = __m["js/core/params.js"];
 const { patternSVG, sceneSVG, infoScene, needsInfoPage } = __m["js/export/svg.js"];
 const { patternPDF } = __m["js/export/pdf.js"];
 const { patternPNG, scenePNG } = __m["js/export/png.js"];
 const { patternDXF } = __m["js/export/dxf.js"];
 const { designFile } = __m["js/export/json.js"];
-const { tubeSTL, moldSTL } = __m["js/export/stl.js"];
+const { tubeMesh, tubeNotes, binarySTL, moldSTL } = __m["js/export/stl.js"];
 const { zipFiles } = __m["js/export/zip.js"];
-const { phiAtHeightFn, energyAnalysis } = __m["js/physics/analysis.js"];
+const { energyAnalysis } = __m["js/physics/analysis.js"];
 // Export bar and the export pipeline.
 //
 //   makeExporter(app) -> exportAs(format) -> Promise<result | null>
@@ -6832,6 +7073,7 @@ const { phiAtHeightFn, energyAnalysis } = __m["js/physics/analysis.js"];
 //   fitToPage(app) -> sets params.scale so the pattern fits one page
 //   mountActions(container, app) -> { update(change), resize(), setActive() }
 //   assemblyNotes(design, pattern, layout) -> README text for the fabrication pack
+
 
 
 
@@ -6922,6 +7164,7 @@ function assemblyNotes(design, pattern, layout) {
   const floors = p.stack > 1 ? `${p.floors * p.stack} floors (${p.stack} x ${p.floors}) on one sheet` : `${p.floors} floors`;
   const legendPage = needsInfoPage(layout);
   const ml = moldLayout(pattern, p);
+  const tube = tubeMesh(design);
   const lines = [
     `Kresling tube: n = ${design.n}, diameter ${f1(design.D)} mm, ${floors}, ${hand}`,
     `Made with ${APP_NAME} ${APP_VERSION}`,
@@ -6929,17 +7172,18 @@ function assemblyNotes(design, pattern, layout) {
     'FILES',
     ...fileRow(`pattern.pdf, ${svgList(layout)}`, `crease pattern${scaled ? ` at ${pct}` : ''}, the whole tube on one sheet`),
     `  pattern.dxf                             the same sheet for cutters and CAD, in mm${scaled ? ` at ${pct}` : ''}`,
-    '  tube.stl                                the tube in its deployed state, wall ' + String(+p.wall.toFixed(2)) + ' mm'
+    '  tube.stl                                the tube in its deployed state, wall ' + String(+tube.wall.toFixed(2)) + ' mm'
       + (p.ringBottom > 0 || p.ringTop > 0 ? `, with its ${ringWords(p.ringBottom, p.ringTop)}` : '') + (scaled ? ' (design size, not scaled)' : ''),
     `  mold-mountain.stl, mold-valley.stl      embossing plates for pre-creasing${scaled ? `, made for the sheet at ${pct}` : ''}`,
     '  design.json                             open in Kresling Studio to keep editing',
     '',
     'PRINT',
-    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(50 * layout.scale)} mm.`,
+    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(scaleBar(layout).len)} mm.`,
     layout.fits ? `  One ${layout.page.name} page, ${layout.page.orient}.`
       : `  ${layout.tiles.length} ${layout.page.name} pages: trim the overlap strips and tape the pages so the alignment crosses meet.`,
     legendPage ? '  The last page of the PDF has the legend and the scale bar.' : '',
     ...(design.notes || []).map((n) => `  Note: ${n}`),
+    ...tubeNotes(tube).map((n) => `  Tube: ${n}`),
     ...moldNotes(ml).filter((n) => !/^Sized for/.test(n)).map((n) => `  Molds: ${n}`),
     '',
     'FOLD',
@@ -6987,6 +7231,13 @@ function makeExporter(app) {
     return files;
   }
 
+  function tube(c, name) {
+    const mesh = tubeMesh(c.design);
+    const notes = tubeNotes(mesh);
+    if (notes.length) app.toast(`Tube STL: ${notes.join(' ')}`, 'warn');
+    return { name, data: binarySTL(mesh, mesh.header) };
+  }
+
   function molds(c, prefix) {
     const ml = moldLayout(c.pattern, c.params);
     const notes = moldNotes(ml);
@@ -7004,13 +7255,13 @@ function makeExporter(app) {
       case 'png': return pngFiles(c, stem);
       case 'dxf': return [{ name: `${stem}.dxf`, data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) }];
       case 'json': return [{ name: `${stem}.json`, data: designFile(c.params) }];
-      case 'stl-tube': return [{ name: `${stem}_tube.stl`, data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) }];
+      case 'stl-tube': return [tube(c, `${stem}_tube.stl`)];
       case 'stl-molds': return molds(c, `${stem}_`);
       case 'pack': return [
         ...svgFiles(c, 'pattern'),
         { name: 'pattern.pdf', data: patternPDF(c.design, c.pattern, c.layout) },
         { name: 'pattern.dxf', data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) },
-        { name: 'tube.stl', data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) },
+        tube(c, 'tube.stl'),
         ...molds(c, ''),
         { name: 'design.json', data: designFile(c.params) },
         { name: 'README.txt', data: assemblyNotes(c.design, c.pattern, c.layout) },
@@ -7058,7 +7309,9 @@ function fitToPage(app) {
   }
   if (pct === p.scale) { app.toast(`Already at the largest scale that fits: ${pct}%.`, 'info'); return; }
   store.setParams({ scale: pct });
-  app.toast(pct < 100 ? `Scaled to ${pct}% to fit one page. The folded tube shrinks by the same factor.` : `Scaled to ${pct}%.`, pct < 100 ? 'warn' : 'ok');
+  // the paper tube changes size with the sheet: say so in both directions
+  const size = pct === 100 ? 'The tube has its design size.' : `The folded tube is ${pct < 100 ? 'smaller' : 'larger'} than the design by the same factor.`;
+  app.toast(`Scaled to ${pct}% to ${pct > p.scale ? 'fill' : 'fit'} one page. ${size}`, pct === 100 ? 'ok' : 'warn');
 }
 
 const ICON = {
@@ -7118,8 +7371,7 @@ function mountActions(container, app) {
   resetBtn.addEventListener('click', () => {
     if (resetBtn.getAttribute('data-armed') === 'true') {
       disarm();
-      store.reset();
-      app.toast('Design reset. Undo brings it back.', 'info');
+      app.toast(store.reset() ? 'Design reset. Undo brings it back.' : 'This is the default design already.', 'info');
       return;
     }
     resetBtn.setAttribute('data-armed', 'true');
@@ -7323,7 +7575,7 @@ const METHODS = [
     title: 'Geometry and the two stable states',
     body: [
       'Every floor is a ring of rigid triangular panels joined by hinges. The polygon edges are exact chords of the design circle, a = 2R·sin(π/n), so the printed panels close into the polygon you asked for. A flat strip with shift s and height h can only fold into shapes in which all creases keep their printed lengths. That leaves exactly two solutions, sin(φ − π/n) = (2s − a)/(2R), whose twists add up to π + 2π/n: the taller one is the deployed state, the shorter one the folded state (Guest & Pellegrino 1994; Cai et al. 2015; Reid et al. 2017).',
-      '“Design by folded heights” solves the same equations backwards from the two heights you enter. The window under the folded height shows which values keep both states reachable; in flat-pattern mode the bistable window lists the crease angles that do.',
+      '“Design by crease angle” keeps the folded height you enter and finds the deployed height that gives the angle; there is one for every angle between 90° and the limit shown under the slider. “Folded heights” solves the same equations backwards from two heights, and the window under the folded height shows which values keep both states reachable. In flat-pattern mode the bistable window lists the crease angles that do at that strip height.',
       'The fabrication tolerance in the summary is how far the folded floor height moves when the printed crease angle is off by one degree (central difference on the exact geometry). It grows quickly near the edges of the bistable window.',
     ],
     limits: 'Limits: the in-between shapes are not rigid; getting from one state to the other needs the panels to stretch or wrinkle, which is what the energy model below describes. A state is rejected when it would need a negative height or a twist of 180° or more.',
@@ -7355,7 +7607,7 @@ const METHODS = [
   {
     title: 'Buckling',
     body: [
-      'The whole stack is checked as a column. Its bending and shear stiffness come from the same energy model: the lateral and rocking flexibility of one floor at the deployed state is fitted to a Timoshenko cantilever. The Euler load Pe = π²·EI/(K·L)² for the chosen end supports (effective length factor K = 2, 1, 0.7 or 0.5) is reduced for shear, Pcr = Pe/(1 + Pe/GA) (Timoshenko & Gere 1961). The safety factor compares Pcr with the snap force: if it is too low, the tube bows sideways before it snaps through.',
+      'The whole stack is checked as a column. Its bending and shear stiffness come from the same energy model: the lateral and rocking flexibility of one floor at the deployed state, with the coupling between the two that a twisted floor has, is fitted to a Timoshenko cantilever. The Euler load Pe = π²·EI/(K·L)² for the chosen end supports (effective length factor K = 2, 1, 0.7 or 0.5) is reduced for shear, Pcr = Pe/(1 + Pe/GA) (Timoshenko & Gere 1961). The safety factor compares Pcr with the snap force: if it is too low, the tube bows sideways before it snaps through.',
     ],
     limits: 'Limits: linear buckling of a perfect, straight column; imperfections, local wrinkling of panels and the stiffness change during compression are not included.',
   },
@@ -7455,7 +7707,7 @@ return Object.freeze({ REFERENCES, METHODS, mountSources });
 })();
 // ── js/render/flat.js ──
 __m["js/render/flat.js"] = (() => {
-const { infoLines, legendFor, SCALE_BAR_MM } = __m["js/core/info.js"];
+const { infoLines, legendFor, barIn } = __m["js/core/info.js"];
 const { layoutPattern, autoFitPercent, TILE_OVERLAP } = __m["js/core/layout.js"];
 const { PAGES } = __m["js/core/params.js"];
 const { PRINT, DASH, cssVar, onThemeChange } = __m["js/ui/theme.js"];
@@ -7904,7 +8156,7 @@ function pill(ctx, text, x, y, o) {
   ctx.restore();
 }
 
-// Info box: text column, legend and 50 mm scale bar (side by side when wide
+// Info box: text column, legend and scale bar (side by side when wide
 // enough, stacked otherwise). Laid out in page mm, shrunk until it fits the box.
 function paintInfo(ctx, design, pattern, layout, T) {
   const box = layout.info, lines = infoLines(design, pattern, layout);
@@ -7929,7 +8181,8 @@ function paintInfo(ctx, design, pattern, layout, T) {
 function layoutInfo(ctx, lines, legend, box, scale, f, font) {
   const ops = [], small = TEXT_MM.small * f, swatch = 8 * f, gap = 2 * f;
   const legendW = swatch + gap + Math.max(...legend.map((g) => measureMM(ctx, g.label, small, 400, font)));
-  const side = Math.max(legendW, SCALE_BAR_MM * scale) + 2;
+  const bar = barIn(box.w, scale);
+  const side = Math.max(legendW, bar.len) + 2;
   const two = box.w >= side + 70;
   const textW = two ? box.w - side - 6 : box.w;
   let y = box.y + 1;
@@ -7950,7 +8203,7 @@ function layoutInfo(ctx, lines, legend, box, scale, f, font) {
     x: x + (i % cols) * (legendW + 6), y: y2 + Math.floor(i / cols) * rowH,
   }));
   y2 += Math.ceil(legend.length / cols) * rowH + 1.5 * f;
-  ops.push({ t: 'bar', x, y: y2, len: SCALE_BAR_MM * scale, size: small });
+  ops.push({ t: 'bar', x, y: y2, len: bar.len, mm: bar.mm, size: small });
   y2 += small * 1.4 + 2.5;
   return { ops, h: Math.max(y, y2) - box.y };
 }
@@ -8018,8 +8271,8 @@ function paintSwatch(ctx, op, layout, T) {
 
 function paintBar(ctx, op, T) {
   const S = T.S, x0 = T.X(op.x), x1 = T.X(op.x + op.len), yb = T.Y(op.y + op.size * 1.4 + 1.2);
-  paintText(ctx, { text: `${SCALE_BAR_MM} mm`, x: op.x + op.len / 2, y: op.y, size: op.size, weight: 400, color: PRINT.text }, T, 'center');
-  const n = Math.round(SCALE_BAR_MM / 10);
+  paintText(ctx, { text: `${+op.len.toFixed(2)} mm`, x: op.x + op.len / 2, y: op.y, size: op.size, weight: 400, color: PRINT.text }, T, 'center');
+  const n = Math.round(op.mm / 10);
   ctx.save();
   ctx.strokeStyle = PRINT.text;
   ctx.lineWidth = Math.max(1, 0.25 * S);
@@ -8306,7 +8559,7 @@ function mountFlatView(container, app) {
   };
   canvas.addEventListener('pointerup', endPointer);
   canvas.addEventListener('pointercancel', endPointer);
-  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !pts.size) { lastPt = null; setHover(null); } });
+  canvas.addEventListener('pointerleave', (e) => { if (e.pointerType !== 'touch' && !pts.size) { hoverLater.cancel(); lastPt = null; setHover(null); } });
   canvas.addEventListener('wheel', (e) => {
     e.preventDefault();
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? cam.h : 1;
@@ -10255,12 +10508,13 @@ function relaxLocal(model, H, phiC, w = 0.3) {
 
 /**
  * Stable equilibrium near (H, phi): walk downhill on the relaxed energy E*(H)
- * until it rises, then golden-section search; H stays in [0, 2 H]. contact =
- * true when the floor ends pressed flat (H = 0). step: first walking step (mm).
+ * until it rises, then golden-section search. H stays below 1.2 x the strip height (no
+ * floor is taller than its strip) or 2 H. contact = true when the floor ends pressed
+ * flat (H = 0). step: first walking step (mm).
  */
 function findEquilibrium(model, H, phi, { step } = {}) {
   const scale = Math.max(H, 0.05 * model.R, 1e-6);
-  const Hcap = 2 * scale;
+  const Hcap = Math.max(2 * scale, 1.2 * model.h);
   let phiRun = phi;
   const Estar = (h) => { const r = relaxLocal(model, h, phiRun); phiRun = r.phi; return r.E; };
   let d = step > 0 ? step : 0.005 * scale;
@@ -10306,27 +10560,26 @@ function findEquilibrium(model, H, phi, { step } = {}) {
 function stiffnessSetup(model, H, phi) {
   const L = Math.min(model.a, model.b0, model.c0);
   if (!model.epsCr) return { m: model, d: 1e-5 * model.R };
+  const { nu } = model.mat;
   const band = 0.05 * model.epsCr;
-  const e1 = peakPanelStrain(model, H, phi);
-  const e2 = minPanelStrain(model, H, phi);
-  let m = model, gap = Math.abs(e2 + model.epsCr);
-  if (gap < band) {
-    const eps = Math.max(model.epsCr, -e2) + band;
+  // the corners of makeCST: wrinkling starts where press = epsCr, the other way too at e1 = -(1 - nu) epsCr
+  const press = panelPress(model, H, phi), e1 = peakPanelStrain(model, H, phi);
+  let m = model;
+  if (Math.abs(press - model.epsCr) < band) {
+    const eps = Math.max(model.epsCr, press) + band;
     m = { ...model, epsCr: eps, cst: makeCST([model.a, model.c0, model.b0], model.mat, eps) };
-    gap = Math.abs(e2 + eps);
   }
-  gap = Math.min(gap, Math.abs(e1 + m.epsCr));
+  const gap = Math.min((1 - nu * nu) * Math.abs(press - m.epsCr), Math.abs(e1 + (1 - nu) * m.epsCr));
   return { m, d: Math.min(1e-4 * model.R, 0.1 * gap * L) };
 }
 
-/** Smallest principal Green strain of the panels in the symmetric state (H, phi). */
-function minPanelStrain(model, H, phi) {
+/** Largest compression in the panels at (H, phi) before wrinkling, as stress / E. */
+function panelPress(model, H, phi) {
   const { n, R, a } = model;
   const sb = Math.sin(phi / 2), sc = Math.sin((phi - TAU / n) / 2);
   const b = Math.sqrt(H * H + 4 * R * R * sb * sb);
   const c = Math.sqrt(H * H + 4 * R * R * sc * sc);
-  const [gxx, gyy, gxy] = model.cst.strain([a, c, b]);
-  return (gxx + gyy) / 2 - Math.hypot((gxx - gyy) / 2, gxy);
+  return -model.cst.minPrincipalStress([a, c, b]) / model.mat.E;
 }
 
 function ringHinge(model, H, phi) {
@@ -10579,15 +10832,17 @@ return Object.freeze({ findEquilibrium, poseStiffness, symmetricStiffness, modal
 __m["js/physics/buckling.js"] = (() => {
 const { energyAnalysis, floorModel, invalidResult, memoByParams } = __m["js/physics/analysis.js"];
 const { findEquilibrium, poseStiffness } = __m["js/physics/modal.js"];
+const { jacobiEigen } = __m["js/physics/mechanics.js"];
 // Does the tube bow sideways before it snaps?
 //
 // One floor at its deployed equilibrium, bottom ring clamped and top ring
 // rigid, gives the 6x6 stiffness K of the top ring (modal.js). Its lateral-
-// rocking blocks are matched to a Timoshenko cantilever of length H:
+// rocking flexibility is matched to a Timoshenko cantilever of length H:
 //   C = K_block^-1,  C = [[H^3/(3 EI) + H/GA, H^2/(2 EI)], [H^2/(2 EI), H/EI]]
 //   EI = H / C_rr,   GA = H / (C_uu - H^3/(3 EI))
-// averaged over the x-z plane (ux, ry) and the y-z plane (uy, -rx; rx turns z
-// toward -y). The whole stack is a column of length L = N x H with effective
+// with C_uu and C_rr averaged over x and y. K_block is the whole 4x4 block (ux, uy,
+// rx, ry): a floor is chiral, so pushing it along x also tilts it about x (ux-rx).
+// Leaving that coupling out makes the column look 2 to 3 times too stiff. The whole stack is a column of length L = N x H with effective
 // length factor K (fixed-free 2, pinned 1, fixed-pinned 0.7, fixed-fixed 0.5):
 //   Pe = pi^2 EI / (K L)^2,   Pcr = Pe / (1 + Pe / GA)   (Engesser shear correction)
 // compared with the snap-through push from the energy path. Interior rings are
@@ -10601,6 +10856,7 @@ const { findEquilibrium, poseStiffness } = __m["js/physics/modal.js"];
 
 
 
+
 const K_FACTORS = { 'fixed-free': 2, pinned: 1, 'fixed-pinned': 0.7, 'fixed-fixed': 0.5 };
 
 const END_NOTE = {
@@ -10610,11 +10866,20 @@ const END_NOTE = {
   'fixed-fixed': 'Both ends clamped square: the stiffest support.',
 };
 
-function planeFit(K, u, r, sgn, H) {
-  const kuu = K[u][u], kur = sgn * K[u][r], krr = K[r][r];
-  const det = kuu * krr - kur * kur;
-  if (!(det > 0) || !(kuu > 0) || !(krr > 0)) return null;
-  const cuu = krr / det, cur = -kur / det, crr = kuu / det;
+/** Flexibility of the top ring in (ux, uy, rx, ry); null when some direction has no stiffness. */
+function lateralFlexibility(K, H) {
+  const at = [0, 1, 3, 4], unit = [1, 1, H, H];         // rotations x H: all entries in N/mm
+  const { values, vectors } = jacobiEigen(at.map((i, p) => at.map((j, q) => (K[i][j] + K[j][i]) / (2 * unit[p] * unit[q]))));
+  if (!values.every((v) => v > 0)) return null;
+  return at.map((_, p) => at.map((__, q) => values.reduce((s, v, k) => s + (vectors[k][p] * vectors[k][q]) / v, 0) / (unit[p] * unit[q])));
+}
+
+/** Timoshenko beam with the same end flexibility as one floor. */
+function beamFit(K, H) {
+  const C = lateralFlexibility(K, H);
+  if (!C) return null;
+  // the y-z plane pairs uy with -rx (rx turns z toward -y)
+  const cuu = (C[0][0] + C[1][1]) / 2, crr = (C[2][2] + C[3][3]) / 2, cur = (C[0][3] - C[1][2]) / 2;
   const EI = H / crr;
   const bendOnly = (H * H * H) / (3 * EI);
   const shear = cuu - bendOnly;
@@ -10630,16 +10895,18 @@ function bucklingFrom(design, energy) {
   try {
     const p = design.params;
     const model = floorModel(design);
+    // the deployed well of the energy curve, as in modalAnalysis: from the rigid shape
+    // the search can slide into the other well when the creases rest folded
+    const well = energy && energy.ok ? energy.deployed : null;
     const dep = design.states.deployed;
-    const eq = findEquilibrium(model, dep.H, dep.phi);
+    const eq = well
+      ? findEquilibrium(model, energy.H[well.index], energy.phi[well.index], { step: energy.H[1] - energy.H[0] })
+      : findEquilibrium(model, dep.H, dep.phi);
     if (eq.contact || !(eq.H > 0)) return { ok: false, reason: 'The deployed floor has no free equilibrium height.' };
     const K = poseStiffness(model, eq.H, eq.phi);
-    const fits = [planeFit(K, 0, 4, +1, eq.H), planeFit(K, 1, 3, -1, eq.H)].filter(Boolean);
-    if (!fits.length) return { ok: false, reason: 'The floor has no lateral stiffness here.' };
-    const EI = fits.reduce((s, f) => s + f.EI, 0) / fits.length;
-    const GAs = fits.map((f) => f.GA);
-    const GA = GAs.every((g) => Number.isFinite(g)) ? GAs.reduce((s, g) => s + g, 0) / GAs.length : Infinity;
-    const coupling = fits.reduce((s, f) => s + f.coupling, 0) / fits.length;
+    const fit = beamFit(K, eq.H);
+    if (!fit) return { ok: false, reason: 'The floor has no lateral stiffness here.' };
+    const { EI, GA, coupling } = fit;
 
     const Kf = K_FACTORS[p.endCond] ?? 2;
     const length = design.totalFloors * eq.H;
@@ -10670,7 +10937,7 @@ return Object.freeze({ K_FACTORS, bucklingFrom, bucklingCheck });
 })();
 // ── js/physics/sweeps.js ──
 __m["js/physics/sweeps.js"] = (() => {
-const { energyAnalysisWith, floorModel, invalidResult, memoByParams } = __m["js/physics/analysis.js"];
+const { energyAnalysisWith, floorModel, invalidResult, memoByParams, QUICK } = __m["js/physics/analysis.js"];
 const { findEquilibrium, symmetricStiffness } = __m["js/physics/modal.js"];
 const { hingeStiffness } = __m["js/physics/mechanics.js"];
 // How the design responds to sheet thickness, everything else fixed.
@@ -10720,7 +10987,7 @@ const thicknessSweep = memoByParams((design, opts = {}) => {
     for (let i = 0; i < samples; i++) {
       const tUm = lo * Math.pow(hi / lo, i / (samples - 1));
       const d = withThickness(design, tUm);
-      const en = energyAnalysisWith(d, { samples: 81, scan: 36 });
+      const en = energyAnalysisWith(d, QUICK);
       t.push(tUm);
       kappa.push(d.material.kappa);
       kAxial.push(axialStiffness(d));
@@ -10984,18 +11251,18 @@ function mountAnalysis(container, app) {
     const r = eCanvas.getBoundingClientRect();
     const at = energyAt(ev.clientX - r.left);
     if (!at || !design.valid) return;
-    store.setView({ compress: Math.round(compressOfHeight(design, at.H) * 1000) / 1000 });
+    store.setView({ compress: Math.round(compressOfHeight(design, at.H) * 1000) / 1000, animating: false });
   }
-  eCanvas.addEventListener('pointerdown', (ev) => { dragging = true; eCanvas.setPointerCapture(ev.pointerId); setCompressFrom(ev); });
+  eCanvas.addEventListener('pointerdown', (ev) => { if (ev.button !== 0) return; dragging = true; eCanvas.setPointerCapture(ev.pointerId); setCompressFrom(ev); });
   eCanvas.addEventListener('pointermove', moveTip);
   eCanvas.addEventListener('pointerup', () => { dragging = false; });
   eCanvas.addEventListener('pointercancel', () => { dragging = false; });
-  eCanvas.addEventListener('pointerleave', () => { if (!dragging) { hoverH = null; eTip.hidden = true; drawEnergy(); } });
+  eCanvas.addEventListener('pointerleave', () => { if (!dragging) { moveTip.cancel(); hoverH = null; eTip.hidden = true; drawEnergy(); } });
   eCanvas.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     const d = (e.key === 'ArrowRight' ? -1 : 1) * (e.shiftKey ? 0.1 : 0.02);
-    store.setView({ compress: clamp(Math.round((store.view.compress + d) * 1000) / 1000, 0, 1) });
+    store.setView({ compress: clamp(Math.round((store.view.compress + d) * 1000) / 1000, 0, 1), animating: false });
   });
 
   // ── stiffness tab ──
@@ -11190,7 +11457,7 @@ const { normalizeParams, schemaFor } = __m["js/core/params.js"];
 const { computeDesign } = __m["js/core/design.js"];
 const { buildPattern } = __m["js/core/pattern.js"];
 const { layoutPattern } = __m["js/core/layout.js"];
-const { energyAnalysisWith, strainCheckOf } = __m["js/physics/analysis.js"];
+const { energyAnalysisWith, strainCheckOf, QUICK } = __m["js/physics/analysis.js"];
 const { bucklingFrom } = __m["js/physics/buckling.js"];
 // Fast evaluation of one candidate design for the explorer grid.
 //
@@ -11213,17 +11480,18 @@ const { bucklingFrom } = __m["js/physics/buckling.js"];
 
 
 
+const ALL_MODES = ['angle', 'heights', 'flat'];
 const AXIS_KEYS = [
-  ['n', ['heights', 'flat']],
-  ['dia', ['heights', 'flat']],
+  ['n', ALL_MODES],
+  ['dia', ALL_MODES],
+  ['angle', ['angle', 'flat']],
   ['H0', ['heights']],
-  ['H1', ['heights']],
+  ['H1', ['angle', 'heights']],
   ['hFlat', ['flat']],
-  ['angle', ['flat']],
-  ['floors', ['heights', 'flat']],
-  ['thick', ['heights', 'flat']],
-  ['hingeW', ['heights', 'flat']],
-  ['restPct', ['heights', 'flat']],
+  ['floors', ALL_MODES],
+  ['thick', ALL_MODES],
+  ['hingeW', ALL_MODES],
+  ['restPct', ALL_MODES],
 ];
 
 // Width the explorer's default window is based on (15 % of it either side of the
@@ -11253,7 +11521,7 @@ function evaluateDesign(params, req = {}) {
       safety: null, peakStrain: null, meets: { bistable: false, buckling: false, fits: false, strain: false }, score: 0, total,
     };
   }
-  const en = energyAnalysisWith(d, { samples: 81, scan: 36 });
+  const en = energyAnalysisWith(d, QUICK);
   const bistable = Boolean(en.ok && en.bistable);
   const snapP = bistable && en.snapForce ? en.snapForce.P : null;
   const barrier = bistable ? en.barrierFromDeployed : null;
@@ -11343,6 +11611,40 @@ function values(axis, min, max, steps) {
   return out;
 }
 
+// A scan: { xs, ys, cells, xKey, yKey, base (the params it started from), req, stale, said }.
+// It keeps its own axes: the form may show others by the time a cell is computed or clicked.
+
+/** Params of cell i (rows of xs, one row per y). */
+function scanCell(scan, i) {
+  const { xs, ys, xKey, yKey, base } = scan;
+  return { ...base, [xKey]: xs[i % xs.length], [yKey]: ys[Math.floor(i / xs.length)] };
+}
+
+/** True when the design or the requirements differ in something the scan did not vary. */
+function scanStale(scan, params, req) {
+  const { base, xKey, yKey } = scan;
+  return Object.keys(base).some((k) => k !== xKey && k !== yKey && base[k] !== params[k])
+    || Object.keys(req).some((k) => req[k] !== scan.req[k]);
+}
+
+/**
+ * What loading a cell changes: the two scanned values, or the whole design when the
+ * shape is now given in another way ("Design by"), where those two alone mean something else.
+ */
+function cellLoad(scan, params, xv, yv) {
+  const values = { [scan.xKey]: xv, [scan.yKey]: yv };
+  if (params.designBy === scan.base.designBy) return { replace: false, params: values };
+  return { replace: true, params: { ...scan.base, ...values } };
+}
+
+/** Number typed into a box; null when it is empty or no number. */
+function boxNumber(text) {
+  const t = String(text).trim();
+  return t !== '' && Number.isFinite(Number(t)) ? Number(t) : null;
+}
+
+const STALE_TEXT = 'The design changed since this scan. Run it again to update.';
+
 function mountExplorer(container, app) {
   const { store } = app;
   let active = false;
@@ -11357,7 +11659,8 @@ function mountExplorer(container, app) {
     safety: Number.isFinite(saved.safety) ? saved.safety : null,
     metric: saved.metric || 'score',
   };
-  let result = null;        // { xs, ys, cells, xKey, yKey, stale, base }
+  let result = null;        // the scan on screen
+  const ran = {};           // ranges of the scans run in this visit
   let job = null;
   let hover = null;
 
@@ -11366,8 +11669,8 @@ function mountExplorer(container, app) {
   const axisOf = (key) => EXPLORE_AXES.find((a) => a.key === key);
   function rangeOf(key) {
     const ax = axisOf(key);
-    if (!state.ranges[key]) state.ranges[key] = axisDefault(ax, store.params[key]);
-    return state.ranges[key];
+    // set by hand, else as last run, else around the current design
+    return state.ranges[key] || ran[key] || axisDefault(ax, store.params[key]);
   }
 
   // ── form ──
@@ -11379,12 +11682,13 @@ function mountExplorer(container, app) {
     const steps = el('input', { type: 'number', id: `ex-${which}-steps`, 'aria-label': 'Steps', min: '1', max: String(MAX_STEPS), step: '1' });
     sel.addEventListener('change', () => { state[which] = sel.value; syncForm(); persist(); });
     const commit = () => {
-      const r = rangeOf(state[which]);
+      const r = { ...rangeOf(state[which]) };
       const ax = axisOf(state[which]);
-      const a = Number(min.value), b = Number(max.value), s = Number(steps.value);
-      if (Number.isFinite(a)) r.min = clamp(a, ax.min, ax.max);
-      if (Number.isFinite(b)) r.max = clamp(b, ax.min, ax.max);
-      if (Number.isFinite(s)) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      const a = boxNumber(min.value), b = boxNumber(max.value), s = boxNumber(steps.value);
+      if (a !== null) r.min = clamp(a, ax.min, ax.max);
+      if (b !== null) r.max = clamp(b, ax.min, ax.max);
+      if (s !== null) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      state.ranges[state[which]] = r;
       syncForm(); persist();
     };
     for (const inp of [min, max, steps]) inp.addEventListener('change', commit);
@@ -11401,12 +11705,16 @@ function mountExplorer(container, app) {
   const reqInputs = {};
   for (const [key, label] of REQS) {
     const cb = el('input', { type: 'checkbox', id: `ex-req-${key}` });
-    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); markStale(); });
+    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); syncForm(); checkStale(); });
     reqInputs[key] = cb;
     reqBox.append(el('label', { class: 'ex-check', for: cb.id }, cb, label));
   }
   const sfInput = el('input', { type: 'number', id: 'ex-safety', min: '1', max: '10', step: '0.1', 'aria-label': 'Required safety factor' });
-  sfInput.addEventListener('change', () => { const v = Number(sfInput.value); state.safety = Number.isFinite(v) ? clamp(v, 1, 10) : null; persist(); markStale(); });
+  sfInput.addEventListener('change', () => {
+    const v = boxNumber(sfInput.value);                  // emptied: the design's own factor
+    state.safety = v === null ? null : clamp(v, 1, 10);
+    persist(); syncForm(); checkStale();
+  });
   reqBox.append(el('div', { class: 'ex-sf' }, el('label', { for: 'ex-safety', class: 'muted', text: 'Safety factor ×' }), sfInput));
 
   const metricSel = el('select', { id: 'ex-metric', 'aria-label': 'Colour cells by' }, ...METRICS.map(([v, t]) => el('option', { value: v, text: t })));
@@ -11464,8 +11772,12 @@ function mountExplorer(container, app) {
     summary.textContent = `Everything else comes from the current design: n = ${p.n}, Ø ${p.dia} mm, ${p.floors * p.stack} floors, ${p.thick} µm ${p.material === 'custom' ? 'custom sheet' : 'sheet'}.`;
   }
 
-  function markStale() {
-    if (result && !result.stale) { result.stale = true; status.textContent = 'The design changed since this scan. Run it again to update.'; draw(); }
+  const reqNow = () => ({ ...state.req, safety: state.safety ?? store.params.safety });
+  function checkStale() {
+    if (!result) return;
+    result.stale = scanStale(result, store.params, reqNow());
+    if (!job) status.textContent = result.stale ? STALE_TEXT : result.said;
+    draw();
   }
 
   function run() {
@@ -11474,10 +11786,14 @@ function mountExplorer(container, app) {
     const rx = rangeOf(state.x), ry = rangeOf(state.y);
     const xs = values(xAx, Math.min(rx.min, rx.max), Math.max(rx.min, rx.max), rx.steps);
     const ys = values(yAx, Math.min(ry.min, ry.max), Math.max(ry.min, ry.max), ry.steps);
+    ran[state.x] = rx; ran[state.y] = ry;
     const base = { ...store.params };
-    const req = { ...state.req, safety: state.safety ?? base.safety };
+    const req = reqNow();
     const cells = new Array(xs.length * ys.length).fill(null);
-    result = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, base, req };
+    const scan = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, said: '', base, req };
+    result = scan;
+    hover = null; tip.hidden = true;
+    list.replaceChildren();                              // rows of the scan before belong to other axes
     job = { i: 0, cancelled: false, t0: performance.now() };
     runBtn.disabled = true; cancelBtn.hidden = false; progress.hidden = false;
     empty.hidden = true;
@@ -11488,9 +11804,8 @@ function mountExplorer(container, app) {
       const until = performance.now() + 10;
       while (job.i < total && performance.now() < until) {
         const i = job.i++;
-        const xi = i % xs.length, yi = Math.floor(i / xs.length);
         try {
-          cells[i] = evaluateDesign({ ...base, [state.x]: xs[xi], [state.y]: ys[yi] }, req);
+          cells[i] = evaluateDesign(scanCell(scan, i), req);
         } catch (e) {
           cells[i] = { valid: false, status: 'invalid', reason: String(e && e.message ? e.message : e), meets: {}, score: 0, total: 0 };
         }
@@ -11511,8 +11826,8 @@ function mountExplorer(container, app) {
     job = null;
     runBtn.disabled = false; cancelBtn.hidden = true; progress.hidden = true;
     const ok = result ? result.cells.filter((c) => c && c.valid && c.score === c.total && c.total > 0).length : 0;
-    status.textContent = msg || `${result.cells.length} designs in ${secs} s · ${ok} meet every requirement.`;
-    draw();
+    result.said = msg || `${result.cells.length} designs in ${secs} s · ${ok} meet every requirement.`;
+    checkStale();
     renderList();
   }
 
@@ -11537,7 +11852,9 @@ function mountExplorer(container, app) {
     const { xs, ys, cells } = result;
     const mono = cssVar('--font-mono');
     ctx.font = `10.5px ${mono}`;
-    const left = 52, bottom = 36, top = 10, right = 12;
+    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
+    // room for the numbers next to the upright axis label
+    const left = Math.max(52, 26 + Math.max(...yt.map((v) => ctx.measureText(tickFormat(v)).width))), bottom = 36, top = 10, right = 12;
     const pw = Math.max(20, w - left - right), ph = Math.max(20, h - top - bottom);
     const cw = pw / xs.length, ch = ph / ys.length;
     geo = { left, top, cw, ch, pw, ph };
@@ -11596,7 +11913,6 @@ function mountExplorer(container, app) {
     ctx.fillStyle = cssVar('--ink-3');
     ctx.fillText(xAx.unit ? `${xAx.label} (${xAx.unit})` : xAx.label, left + pw / 2, top + ph + 19);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = cssVar('--ink-2');
-    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
     for (const v of yt) {
       const py = ys.length > 1 ? top + ph - (((v - ys[0]) / (ys[ys.length - 1] - ys[0])) * (ph - ch) + ch / 2) : top + ph / 2;
       ctx.fillText(tickFormat(v), left - 6, py);
@@ -11645,7 +11961,7 @@ function mountExplorer(container, app) {
     draw();
   });
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; draw(); });
+  canvas.addEventListener('pointerleave', () => { onMove.cancel(); hover = null; tip.hidden = true; draw(); });
   canvas.addEventListener('click', (ev) => {
     const at = cellAt(ev);
     if (!at || !at.c) return;
@@ -11654,7 +11970,8 @@ function mountExplorer(container, app) {
 
   function load(xv, yv, c) {
     const xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
-    store.setParams({ [result.xKey]: xv, [result.yKey]: yv });
+    const go = cellLoad(result, store.params, xv, yv);
+    if (go.replace) store.load(go.params); else store.setParams(go.params);
     app.toast(`Loaded ${xAx.label.toLowerCase()} ${xv}${xAx.unit ? ` ${xAx.unit}` : ''}, ${yAx.label.toLowerCase()} ${yv}${yAx.unit ? ` ${yAx.unit}` : ''}.${c && !c.valid ? ' That design is invalid.' : ''}`, c && c.valid ? 'ok' : 'warn');
   }
 
@@ -11687,8 +12004,7 @@ function mountExplorer(container, app) {
       if (!change) return;
       if (change.kind === 'params') {
         syncForm();
-        if (result && change.keys.some((k) => k !== result.xKey && k !== result.yKey)) markStale();
-        else draw();
+        if (result) checkStale(); else draw();
       } else if (change.kind === 'theme') draw();
     },
     resize() { if (active) draw(); },
@@ -11711,7 +12027,7 @@ function mix(a, b, t) {
   const k = clamp(t, 0, 1);
   return `rgb(${A.map((v, i) => Math.round(v + (B[i] - v) * k)).join(', ')})`;
 }
-return Object.freeze({ mountExplorer });
+return Object.freeze({ scanCell, scanStale, cellLoad, boxNumber, mountExplorer });
 })();
 // ── js/main.js ──
 __m["js/main.js"] = (() => {

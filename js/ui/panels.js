@@ -238,18 +238,18 @@ export function mountAnalysis(container, app) {
     const r = eCanvas.getBoundingClientRect();
     const at = energyAt(ev.clientX - r.left);
     if (!at || !design.valid) return;
-    store.setView({ compress: Math.round(compressOfHeight(design, at.H) * 1000) / 1000 });
+    store.setView({ compress: Math.round(compressOfHeight(design, at.H) * 1000) / 1000, animating: false });
   }
-  eCanvas.addEventListener('pointerdown', (ev) => { dragging = true; eCanvas.setPointerCapture(ev.pointerId); setCompressFrom(ev); });
+  eCanvas.addEventListener('pointerdown', (ev) => { if (ev.button !== 0) return; dragging = true; eCanvas.setPointerCapture(ev.pointerId); setCompressFrom(ev); });
   eCanvas.addEventListener('pointermove', moveTip);
   eCanvas.addEventListener('pointerup', () => { dragging = false; });
   eCanvas.addEventListener('pointercancel', () => { dragging = false; });
-  eCanvas.addEventListener('pointerleave', () => { if (!dragging) { hoverH = null; eTip.hidden = true; drawEnergy(); } });
+  eCanvas.addEventListener('pointerleave', () => { if (!dragging) { moveTip.cancel(); hoverH = null; eTip.hidden = true; drawEnergy(); } });
   eCanvas.addEventListener('keydown', (e) => {
     if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
     e.preventDefault();
     const d = (e.key === 'ArrowRight' ? -1 : 1) * (e.shiftKey ? 0.1 : 0.02);
-    store.setView({ compress: clamp(Math.round((store.view.compress + d) * 1000) / 1000, 0, 1) });
+    store.setView({ compress: clamp(Math.round((store.view.compress + d) * 1000) / 1000, 0, 1), animating: false });
   });
 
   // ── stiffness tab ──

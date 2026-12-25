@@ -5,11 +5,13 @@ import { buildTube, foldStates, point, ringHeights, circleSteps } from '../js/co
 import { moldLayout, moldNotes, MOLD_MARGIN, RIDGE_FILL } from '../js/core/mold.js';
 import { DEFAULTS, PRESETS, normalizeParams, migrateParams, schemaFor } from '../js/core/params.js';
 import { sub, cross, dot, norm } from '../js/core/kresling.js';
-import { tubeMesh, moldMesh, moldSTL, meshStats, binarySTL, SPLIT_BELOW } from '../js/export/stl.js';
+import { tubeMesh, moldMesh, moldSTL, meshStats, binarySTL, tubeNotes, SPLIT_BELOW } from '../js/export/stl.js';
+import { phiAtHeightFn } from '../js/physics/analysis.js';
 import { tubeViewMesh, paintOrder } from '../js/render/view3d.js';
 import { test, near, ok, eq, run } from './harness.mjs';
 
-const P = (o = {}) => normalizeParams({ ...DEFAULTS, ...migrateParams(o) });   // `ext`: both end rings
+// a design that names its deployed height is given by the two floor heights; `ext`: both end rings
+const P = (o = {}) => normalizeParams({ ...DEFAULTS, ...('H0' in o ? { designBy: 'heights' } : {}), ...migrateParams(o) });
 
 for (const stacking of ['alternate', 'helical']) {
   for (const chir of [1, -1]) {
@@ -59,7 +61,7 @@ for (const stacking of ['alternate', 'helical']) {
     for (const sides of [3, 6, 20]) {
       test(`end rings are circles through the polygon corners (${stacking}, chir ${chir}, ${sides} sides)`, () => {
         const e = 15;
-        const d = computeDesign(P({ stacking, chir, stack: 2, ext: e, n: sides }));
+        const d = computeDesign(P({ H0: 24, stacking, chir, stack: 2, ext: e, n: sides }));
         ok(d.valid, 'valid design');
         const N = d.totalFloors, n = d.n, m = circleSteps(n), M = n * m;
         ok(M >= 96, `${M} points round the circle`);
@@ -152,7 +154,7 @@ test('tube STL carries the end rings: closed shell from -ext to height + ext', (
 test('tube STL end rings are round inside and out, whatever the number of sides', () => {
   for (const n of [3, 4, 6, 12]) {
     for (const chir of [1, -1]) {
-      const d = computeDesign(P({ n, chir, ringBottom: 12, ringTop: 7 }));
+      const d = computeDesign(P({ H0: 24, n, chir, ringBottom: 12, ringTop: 7 }));
       ok(d.valid, `n ${n} valid`);
       const m = tubeMesh(d, { compress: 0 });
       const P3 = m.positions, h = d.lengths.deployed;
@@ -444,6 +446,42 @@ test('mold plates carry a low registration border on the sheet outline, and expo
       ok(mesh.header.length <= 80 && !/^\s*solid/i.test(mesh.header), 'STL header fits');
     }
   }
+});
+
+test('at the ends of the fold the tube has the pattern\'s own twist, and gets there without a jump', () => {
+  // stiff creases: the relaxed twist at the deployed height is 13 degrees off the pattern's
+  const d = computeDesign(P({ thick: 1000, hingeW: 0.2 }));
+  const relaxed = phiAtHeightFn(d), { deployed, folded } = d.states;
+  ok(Math.abs(relaxed(deployed.H) - deployed.phi) > 0.1, 'the case has a different relaxed twist');
+  for (const mode of ['uniform', 'sequential']) {
+    for (const phi of foldStates(d, 0, mode, relaxed).phis) near(phi, deployed.phi, 1e-9, `${mode}: deployed twist`);
+    for (const phi of foldStates(d, 1, mode, relaxed).phis) near(phi, folded.phi, 1e-9, `${mode}: folded twist`);
+  }
+  near(foldStates(d, 0.001, 'uniform', relaxed).phis[0], deployed.phi, 0.01, 'no jump next to the deployed end');
+  near(foldStates(d, 0.999, 'uniform', relaxed).phis[0], folded.phi, 0.01, 'no jump next to the folded end');
+});
+
+test('every crease gets a mold ridge, however short: the clearance gives way first', () => {
+  for (const over of [{ n: 12, dia: 40, H0: 12, H1: 3, ridgeGap: 5 }, { scale: 10 }, { scale: 25, ridgeGap: 3 }]) {
+    const p = P(over), pat = buildPattern(computeDesign(p)), m = moldLayout(pat, p), name = JSON.stringify(over);
+    for (const kind of ['mountain', 'valley']) {
+      eq(m[kind].length, pat.segments.filter((s) => s.kind === kind || (kind === 'valley' && s.kind !== 'mountain' && s.kind !== 'cut')).length, `${name}: ${kind} ridges`);
+      ok(meshStats(moldSTL(m, kind)).watertight, `${name}: ${kind} plate is closed`);
+    }
+    ok(m.gapReduced > 0 && moldNotes(m).some((t) => t.includes(`${m.gapReduced} of `) && t.includes('clearance')), `${name}: ${moldNotes(m).join(' ')}`);
+  }
+  const p = P(), m = moldLayout(buildPattern(computeDesign(p)), p);
+  eq(m.gapReduced, 0, 'the default keeps its clearance everywhere');
+});
+
+test('a tube STL whose wall comes out thin or was reduced says so', () => {
+  const low = tubeMesh(computeDesign(P({ dia: 100, H0: 5, H1: 0, floors: 3, wall: 0.8 })));
+  ok(low.thickness.min < 0.5 * low.wall, 'the case has a thin wall');
+  ok(tubeNotes(low).some((t) => t.includes(`${low.thickness.min.toFixed(2)} mm`)), tubeNotes(low).join(' '));
+  const thick = tubeMesh(computeDesign(P({ dia: 10, H0: 6, H1: 2, wall: 3 })));
+  ok(thick.clamped, 'the case has a limited wall');
+  ok(tubeNotes(thick).some((t) => t.includes('from 3 to ')), tubeNotes(thick).join(' '));
+  eq(tubeNotes(tubeMesh(computeDesign(P()))).length, 0, 'nothing to say about the default');
 });
 
 await run();
