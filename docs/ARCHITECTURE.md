@@ -248,7 +248,7 @@ tokens `--mat --mat-2 --mat-ink --mat-ink-2` (work surface) `--sheet --surface -
 ## 8. Visual direction
 
 Simple and easy to use: every element must help to design, check or export a tube; anything else goes.
-The sheet, the tube and the plates lie on a plain cutting-mat green (`--mat`); everything else is
+The sheet, the tube and the plates lie on a plain neutral grey (`--mat`); everything else is
 black on white (white on near-black in the dark theme), and the sheet stays white in both. Red and
 blue mean mountain and valley folds only. Green, amber and red marks are check results, always with an
 icon and words. One typeface (Sofia Sans, 15 px, tabular numbers), one radius, hairlines, no
