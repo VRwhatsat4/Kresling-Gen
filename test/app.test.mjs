@@ -62,7 +62,7 @@ test('odd values survive too: left-handed, booleans, decimals, other materials',
 
 test('links are readable key=value pairs in schema order', () => {
   const hash = shareHash({ ...DEFAULTS, n: 8, dia: 60, floors: 4 });
-  eq(hash, '#v=1&designBy=angle&n=8&dia=60&floors=4');
+  eq(hash, '#v=1&dia=60&n=8&floors=4&designBy=angle');
 });
 
 test('a hand-made link that names a material gets that material\'s values', () => {
@@ -90,9 +90,9 @@ test('hashes that are not links are ignored; bad links say why', () => {
 test('share URLs point at this page over http(s), at the online app otherwise', () => {
   const params = { ...DEFAULTS, n: 7 };
   eq(shareUrl(params, { protocol: 'https:', origin: 'https://example.org', pathname: '/kresling/', search: '' }),
-    'https://example.org/kresling/#v=1&designBy=angle&n=7');
-  eq(shareUrl(params, { protocol: 'file:', origin: 'null', pathname: '/C:/dist/kresling.html', search: '' }), `${LIVE_URL}#v=1&designBy=angle&n=7`);
-  eq(shareUrl(params, null), `${LIVE_URL}#v=1&designBy=angle&n=7`);
+    'https://example.org/kresling/#v=1&n=7&designBy=angle');
+  eq(shareUrl(params, { protocol: 'file:', origin: 'null', pathname: '/C:/dist/kresling.html', search: '' }), `${LIVE_URL}#v=1&n=7&designBy=angle`);
+  eq(shareUrl(params, null), `${LIVE_URL}#v=1&n=7&designBy=angle`);
 });
 
 test('keyboard: new shortcuts map to actions and are listed in the help', () => {

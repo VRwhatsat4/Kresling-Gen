@@ -19,7 +19,7 @@ import { angleWindow, foldedHeightLimit } from '../core/kresling.js';
 
 const DEG = 180 / Math.PI;
 const GROUPS_KEY = `${STORAGE_KEY}:groups`;
-const DEFAULT_OPEN = { shape: true, floors: true, sheet: false, material: false, analysis: false, fab: false };
+const DEFAULT_OPEN = { tube: true, fold: true, sheet: false, material: false, analysis: false, fab: false };
 
 // ── pure helpers ───────────────────────────────────────────────────────────
 
@@ -174,7 +174,8 @@ export function mountControls(container, app) {
     });
     const numBox = el('span', { class: 'num-box' }, box, s.unit ? el('span', { class: 'unit', id: unitId, text: s.unit }) : null);
     const c = { s, type: 'range', slider, box, numBox, min: s.min, max: s.max };     // min, max: see setBounds
-    c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key }, head(s, id), el('div', { class: 'ctl-body' }, slider, numBox));
+    c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key },
+      el('div', { class: 'ctl-row' }, head(s, id), numBox), slider);
 
     slider.addEventListener('input', () => {
       const v = Number(slider.value);
@@ -213,7 +214,8 @@ export function mountControls(container, app) {
       if (note) app.toast(note, 'warn');
     });
     const c = { s, type: 'select', sel };
-    c.root = el('div', { class: 'ctl ctl-inline ctl-select', 'data-key': s.key }, head(s, id), sel);
+    const wide = s.options.some(([, label]) => label.length > 16);     // too long to sit beside its label
+    c.root = el('div', { class: `ctl ctl-select ${wide ? 'ctl-wide' : 'ctl-inline'}`, 'data-key': s.key }, head(s, id), sel);
     return c;
   }
 

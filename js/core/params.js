@@ -27,46 +27,46 @@ export const PAGES = {
 // type: 'range' (slider + number), 'select', 'check'
 // when: optional (params) => boolean, hides the control when false
 export const SCHEMA = [
-  // ── Shape ──
-  { key: 'designBy', group: 'shape', type: 'select', label: 'Design by', default: 'angle',
+  // ── Tube ──
+  { key: 'dia', group: 'tube', type: 'range', label: 'Diameter', unit: 'mm', min: 10, max: 250, step: 0.5, default: 40,
+    help: 'Diameter of the circle through the polygon corners.' },
+  { key: 'n', group: 'tube', type: 'range', label: 'Sides', unit: '', min: 3, max: 20, step: 1, default: 6,
+    help: 'Number of polygon sides (panels around the tube).' },
+  { key: 'floors', group: 'tube', type: 'range', label: 'Floors', unit: '', min: 1, max: 30, step: 1, default: 6 },
+  { key: 'stack', group: 'tube', type: 'range', label: 'Stack count', unit: '', min: 1, max: 6, step: 1, default: 1,
+    help: 'Repeats the floors on the same sheet: the tube has floors × stack count floors in one piece, as in Kresling-crease-Gen.' },
+
+  // ── Fold ──
+  { key: 'designBy', group: 'fold', type: 'select', label: 'Design by', default: 'angle',
     options: [['angle', 'Crease angle'], ['heights', 'Folded heights'], ['flat', 'Flat pattern']],
     help: 'Crease angle: give the angle and the folded height of a floor; the deployed height follows. Folded heights: give the two stable heights of a floor. Flat pattern: give the strip height and crease angle as drawn.' },
-  { key: 'n', group: 'shape', type: 'range', label: 'Sides', unit: '', min: 3, max: 20, step: 1, default: 6,
-    help: 'Number of polygon sides (panels around the tube).' },
-  { key: 'dia', group: 'shape', type: 'range', label: 'Diameter', unit: 'mm', min: 10, max: 250, step: 0.5, default: 40,
-    help: 'Diameter of the circle through the polygon corners.' },
-  { key: 'angle', group: 'shape', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
+  { key: 'angle', group: 'fold', type: 'range', label: 'Crease angle', unit: '°', min: 15, max: 160, step: 0.1, default: 108.3,
     when: (p) => p.designBy !== 'heights',
     help: 'Angle between a polygon fold and the short (mountain) diagonal, as drawn. 90° is vertical; above 90° gives the classic Kresling.' },
-  { key: 'H0', group: 'shape', type: 'range', label: 'Deployed floor height', unit: 'mm', min: 2, max: 150, step: 0.1, default: 24,
+  { key: 'H0', group: 'fold', type: 'range', label: 'Deployed floor height', unit: 'mm', min: 2, max: 150, step: 0.1, default: 24,
     when: (p) => p.designBy === 'heights', help: 'Height of one floor in the open (deployed) stable state.' },
-  { key: 'H1', group: 'shape', type: 'range', label: 'Folded floor height', unit: 'mm', min: 0, max: 100, step: 0.1, default: 8,
+  { key: 'H1', group: 'fold', type: 'range', label: 'Folded floor height', unit: 'mm', min: 0, max: 100, step: 0.1, default: 8,
     when: (p) => p.designBy !== 'flat', help: 'Height of one floor in the collapsed stable state. 0 = folds completely flat.' },
-  { key: 'hFlat', group: 'shape', type: 'range', label: 'Strip height', unit: 'mm', min: 1, max: 200, step: 0.1, default: 26,
+  { key: 'hFlat', group: 'fold', type: 'range', label: 'Strip height', unit: 'mm', min: 1, max: 200, step: 0.1, default: 26,
     when: (p) => p.designBy === 'flat', help: 'Height of one floor strip on the flat sheet.' },
-  { key: 'chir', group: 'shape', type: 'select', label: 'Handedness', default: 1,
-    options: [[1, 'Right-handed'], [-1, 'Left-handed']], help: 'Mirror image of the pattern.' },
-
-  // ── Floors ──
-  { key: 'floors', group: 'floors', type: 'range', label: 'Floors', unit: '', min: 1, max: 30, step: 1, default: 6 },
-  { key: 'stack', group: 'floors', type: 'range', label: 'Stack count', unit: '', min: 1, max: 6, step: 1, default: 1,
-    help: 'Repeats the floors on the same sheet: the tube has floors × stack count floors in one piece, as in Kresling-crease-Gen.' },
-  { key: 'stacking', group: 'floors', type: 'select', label: 'Floor stacking', default: 'alternate',
+  { key: 'stacking', group: 'fold', type: 'select', label: 'Stacking', default: 'alternate',
     options: [['alternate', 'Alternating'], ['helical', 'Same hand']],
     help: 'Alternating mirrors every other floor, so the twists cancel and the ends do not rotate against each other. Same hand: every floor twists the same way and the end rotations add up.' },
+  { key: 'chir', group: 'fold', type: 'select', label: 'Handedness', default: 1,
+    options: [[1, 'Right-handed'], [-1, 'Left-handed']], help: 'Mirror image of the pattern.' },
 
   // ── Sheet & print ──
   { key: 'page', group: 'sheet', type: 'select', label: 'Paper', default: 'A4',
     options: [['A4', 'A4'], ['Letter', 'US Letter'], ['A3', 'A3']] },
   { key: 'orient', group: 'sheet', type: 'select', label: 'Orientation', default: 'auto',
     options: [['auto', 'Auto'], ['portrait', 'Portrait'], ['landscape', 'Landscape']] },
+  { key: 'margin', group: 'sheet', type: 'range', label: 'Page margin', unit: 'mm', min: 0, max: 25, step: 0.5, default: 8 },
   { key: 'scale', group: 'sheet', type: 'range', label: 'Print scale', unit: '%', min: 10, max: 200, step: 1, default: 100,
     help: 'Scales the whole pattern. At anything but 100% the folded tube is scaled too.' },
-  { key: 'margin', group: 'sheet', type: 'range', label: 'Page margin', unit: 'mm', min: 0, max: 25, step: 0.5, default: 8 },
-  { key: 'ringBottom', group: 'sheet', type: 'range', label: 'Bottom ring', unit: 'mm', min: 0, max: 60, step: 0.5, default: 10,
-    help: 'Plain band across the whole sheet below the first polygon fold. Rolled up, it closes into a round ring at the bottom of the tube, whatever the number of sides, for gluing an end cap, mounting it, or joining another tube. 0 = no ring.' },
   { key: 'ringTop', group: 'sheet', type: 'range', label: 'Top ring', unit: 'mm', min: 0, max: 60, step: 0.5, default: 10,
     help: 'Plain band across the whole sheet above the last polygon fold. Rolled up, it closes into a round ring at the top of the tube, whatever the number of sides. 0 = no ring.' },
+  { key: 'ringBottom', group: 'sheet', type: 'range', label: 'Bottom ring', unit: 'mm', min: 0, max: 60, step: 0.5, default: 10,
+    help: 'Plain band across the whole sheet below the first polygon fold. Rolled up, it closes into a round ring at the bottom of the tube, whatever the number of sides, for gluing an end cap, mounting it, or joining another tube. 0 = no ring.' },
   { key: 'seamAuto', group: 'sheet', type: 'check', label: 'Seam strips made of whole panels', default: true,
     help: 'Straight glue strips on both sides of the sheet for closing the tube when you roll it. On: each strip is a whole number of panels wide. Off: set each width in mm. Either way the strip carries copies of the creases, so the glued overlap folds with the tube.' },
   { key: 'extcols', group: 'sheet', type: 'range', label: 'Seam panels', unit: '', min: 0, max: 4, step: 1, default: 1,
@@ -87,18 +87,17 @@ export const SCHEMA = [
     help: 'Stretch at which the sheet yields or tears. The analysis warns when snapping needs more.' },
   { key: 'hingeW', group: 'material', type: 'range', label: 'Crease hinge width', unit: 'mm', min: 0.2, max: 20, step: 0.1, default: 2,
     help: 'Effective width of a crease when it acts as a hinge, k = E·t³/(12(1−ν²)·w). Wider = softer creases.' },
-
+  { key: 'restPct', group: 'material', type: 'range', label: 'Crease rest position', unit: '%', min: 0, max: 100, step: 1, default: 50,
+    help: 'Where the creases are relaxed: 0% = deployed shape, 100% = folded shape. Pre-creasing flat pushes this up.' },
   { key: 'panel', group: 'material', type: 'select', label: 'Panel model', default: 'thin',
     options: [['thin', 'Thin sheet (panels buckle)'], ['stiff', 'Stiff panels (stretch only)']],
     help: 'Thin: panels wrinkle once compression passes their plate-buckling stress, which is how paper and film behave. Stiff: panels only stretch, an upper bound that overstates forces by orders of magnitude for thin sheets.' },
-  { key: 'restPct', group: 'material', type: 'range', label: 'Crease rest position', unit: '%', min: 0, max: 100, step: 1, default: 50,
-    help: 'Where the creases are relaxed: 0% = deployed shape, 100% = folded shape. Pre-creasing flat pushes this up.' },
 
   // ── Analysis ──
-  { key: 'payload', group: 'analysis', type: 'range', label: 'Top mass', unit: 'g', min: 0, max: 500, step: 0.5, default: 5,
-    help: 'Mass carried by the top ring (end cap plus payload), for the vibration modes.' },
   { key: 'endCond', group: 'analysis', type: 'select', label: 'End supports', default: 'fixed-free',
     options: [['fixed-free', 'Fixed – free'], ['pinned', 'Pinned – pinned'], ['fixed-pinned', 'Fixed – pinned'], ['fixed-fixed', 'Fixed – fixed']] },
+  { key: 'payload', group: 'analysis', type: 'range', label: 'Top mass', unit: 'g', min: 0, max: 500, step: 0.5, default: 5,
+    help: 'Mass carried by the top ring (end cap plus payload), for the vibration modes.' },
   { key: 'safety', group: 'analysis', type: 'range', label: 'Required safety factor', unit: '', min: 1, max: 5, step: 0.1, default: 1.5 },
 
   // ── 3-D printing ──
@@ -112,8 +111,8 @@ export const SCHEMA = [
 ];
 
 export const GROUPS = [
-  ['shape', 'Shape'],
-  ['floors', 'Floors'],
+  ['tube', 'Tube'],
+  ['fold', 'Fold'],
   ['sheet', 'Sheet & print'],
   ['material', 'Material'],
   ['analysis', 'Analysis'],

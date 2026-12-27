@@ -212,6 +212,8 @@ From 1180 px: controls, centre view, tube with checks and sizes. Below: one scro
 checks, controls, sizes) beside the centre view. Below 760 px: that column or one centre view at a
 time (`#app[data-screen]`, from `store.view.screen`). Panes are flex/grid children that fill their
 area; a view fills its container (`width/height: 100%`) and must not set page-level styles.
+Controls follow `SCHEMA` order: the tube's size, then its fold, then the rest closed. A range control is its
+label and number on one row with the slider under it at full width, so all sliders line up.
 
 Each view module exports `mountX(container, app)` returning
 `{ update(change), resize(), setActive(active) }`:

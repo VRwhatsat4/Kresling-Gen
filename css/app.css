@@ -365,7 +365,9 @@ kbd {
 .ctl { position: relative; min-width: 0; }
 .ctl-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .ctl-head > label { min-width: 0; }
-.ctl-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
+.ctl-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-height: 30px; }
+.ctl-range > input { display: block; }
+.ctl-wide > select { width: 100%; margin-top: 4px; }
 .ctl-inline { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .ctl-inline > .ctl-head { flex: 1 1 auto; }
 .ctl-inline select { flex: 0 0 150px; }
