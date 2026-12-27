@@ -9,7 +9,7 @@
 .v3d-fold { display: flex; align-items: center; gap: 14px; padding: 6px 16px 14px; }
 .v3d-play { width: 44px; height: 44px; border-radius: 50%; }
 .v3d-play svg { width: 20px; height: 20px; }
-.v3d-slider { flex: 1 1 auto; min-width: 0; --fill: var(--mat-ink); --track: var(--line-strong); }
+.v3d-slider { flex: 1 1 auto; min-width: 0; --fill: var(--accent); }
 .v3d-ends { display: flex; justify-content: space-between; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .v3d-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; }
 .v3d-usage { flex: 1 1 260px; }

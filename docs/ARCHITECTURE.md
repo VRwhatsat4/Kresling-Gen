@@ -248,11 +248,12 @@ tokens `--mat --mat-2 --mat-ink --mat-ink-2` (work surface) `--sheet --surface -
 ## 8. Visual direction
 
 Simple and easy to use: every element must help to design, check or export a tube; anything else goes.
-The sheet and the plates lie on a plain neutral grey (`--mat`), the only filled area. The controls on
-the left and the tube with its checks and sizes on the right are panels set off by a hairline, all
-black on white (white on near-black in the dark theme), and the sheet stays white in both. Red and
-blue mean mountain and valley folds only. Green, amber and red marks are check results, always with an
-icon and words. One typeface (Sofia Sans, 15 px, tabular numbers), one radius, hairlines, no
+One green runs through the page: the work surface behind the sheet and the plates (`--mat`, pale in the
+light theme, deep in the dark one), the main button and the sliders (`--accent`), and a trace of it in
+the greys of the panels. The controls on the left and the tube with its checks and sizes on the right are
+panels in one background (`--surface`), set off by a hairline; the sheet stays white in both themes. Red
+and blue mean mountain and valley folds only. Check results are green, amber or red, always with an icon
+and words. One typeface (Sofia Sans, 15 px, tabular numbers), one radius, hairlines, no
 gradients. One measure per chart. Say things once and in plain words ("Snaps between two states",
 "2.50 N to fold"), without symbols a paper folder would not know.
 
