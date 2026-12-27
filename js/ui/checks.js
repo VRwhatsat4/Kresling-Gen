@@ -35,7 +35,7 @@ export function checkList({ design, layout, energy, strain, buckling }) {
   }
   if (strain && strain.ok) {
     out.push({ key: 'strain', kind: strain.pass ? 'ok' : 'warn', tab: 'analysis', sub: 'energy',
-      label: strain.pass ? 'Sheet survives the snap' : 'Snap overstretches the sheet',
+      label: strain.pass ? `Sheet survives the ${energy && energy.bistable ? 'snap' : 'fold'}` : `${energy && energy.bistable ? 'Snap' : 'Folding'} overstretches the sheet`,
       value: `${share(strain.peak, 2)} of ${share(strain.limit, 1)} strain`,
       title: strain.pass ? 'The largest panel strain on the way stays below the strain limit of the sheet.'
         : 'The panels stretch past the strain limit of the sheet on the way: expect permanent creases or tears.' });
@@ -78,7 +78,7 @@ export function mountChecks(container, app) {
     if (sig === shown) return;
     shown = sig;
     list.replaceChildren(...items.map((c) => {
-      const b = el('button', { type: 'button', class: `check ${c.kind}`, title: c.title,
+      const b = el('button', { type: 'button', class: `check ${c.kind}${c.key === 'invalid' ? ' check-tall' : ''}`, title: c.title,
         onclick: () => store.setView({ screen: 'center', centerTab: c.tab, ...(c.sub ? { rightTab: c.sub } : {}) }) });
       b.innerHTML = icon(c.kind);
       b.append(el('span', { class: 'visually-hidden', text: `${WORDS[c.kind]}: ` }),

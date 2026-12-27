@@ -1,67 +1,40 @@
-/* Design explorer (js/ui/explorer.js). Only .ex-* classes plus the container
-   class .ex; colours and type come from the shared tokens in css/app.css. */
-
-.ex { background: var(--surface); }
-.ex [hidden] { display: none !important; }
-
-.ex-layout {
-  display: grid;
-  grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
-  gap: 16px;
-  height: 100%;
-  overflow: auto;
-  padding: 12px 16px 16px;
-}
-@media (max-width: 899.98px) {
-  .ex-layout { grid-template-columns: minmax(0, 1fr); }
-}
-
-.ex-form { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
-.ex-title { margin: 0; font-family: var(--font-display); font-size: 16px; font-weight: 600; }
-.ex-context { margin: 0; font-size: 12.5px; line-height: 1.45; }
-
-.ex-axis, .ex-reqs { margin: 0; padding: 0; border: 0; display: grid; gap: 6px; min-width: 0; }
-.ex-axis legend, .ex-reqs legend { padding: 0; margin-bottom: 4px; }
-.ex-axis select, .ex-colour select, .ex-list-head select { width: 100%; min-width: 0; }
-.ex-range { display: grid; grid-template-columns: auto minmax(0, 1fr) auto minmax(0, 1fr) auto 4.2em; align-items: center; gap: 4px 6px; font-size: 12px; }
-.ex-range input, .ex-sf input { width: 100%; min-width: 0; font-family: var(--font-mono); font-variant-numeric: tabular-nums; }
-.ex-check { display: flex; align-items: flex-start; gap: 8px; font-size: 13px; line-height: 1.35; cursor: pointer; }
-.ex-check input { margin-top: 2px; }
-.ex-sf { display: flex; align-items: center; gap: 8px; padding-left: 24px; font-size: 12.5px; }
-.ex-sf input { width: 5em; }
-.ex-colour { display: grid; gap: 4px; }
+/* Explorer view (js/ui/explorer.js). */
+.ex { background: var(--surface); container-type: inline-size; }
+.ex-layout { display: grid; grid-template-columns: 240px minmax(0, 1fr); align-items: start; gap: 24px; height: 100%; padding: 16px 20px 24px; }
+.ex-form, .ex-results, .ex-found { display: grid; gap: 16px; min-width: 0; }
+.ex-results { gap: 12px; }
+.ex-axis, .ex-reqs { display: grid; gap: 6px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.ex-form legend { padding: 0 0 4px; font-weight: 600; }
+.ex-range { display: grid; grid-template-columns: 1fr 1fr 64px; gap: 2px 8px; }
+.ex-range label { color: var(--ink-2); font-size: 14px; }
+.ex-range input, .ex-sf input { width: 100%; font-variant-numeric: tabular-nums; }
+.ex-check { display: flex; align-items: center; gap: 10px; min-height: 28px; cursor: pointer; }
+.ex-sf { display: flex; align-items: center; gap: 10px; padding-left: 27px; }
+.ex-sf input { width: 72px; }
 .ex-run { display: flex; gap: 8px; }
-.ex-run .btn-primary { flex: 1 1 auto; justify-content: center; }
+.ex-run .btn-primary { flex: 1 1 auto; }
+.ex-progress { height: 4px; border-radius: 2px; background: var(--surface-3); overflow: hidden; }
+.ex-progress > span { display: block; width: 0; height: 100%; background: var(--accent); }
 
-.ex-progress { height: 6px; border-radius: 3px; background: var(--surface-3); overflow: hidden; }
-.ex-progress > span { display: block; height: 100%; width: 0; background: var(--accent); transition: width 0.15s linear; }
-@media (prefers-reduced-motion: reduce) { .ex-progress > span { transition: none; } }
-.ex-status { margin: 0; font-size: 12px; min-height: 1.4em; }
-
-.ex-results { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
-.ex-plot { position: relative; height: clamp(260px, 52vh, 520px); min-height: 240px; }
-.ex-canvas { display: block; width: 100%; height: 100%; cursor: pointer; border-radius: var(--radius-s); }
-.ex-canvas:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
-.ex-empty { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; text-align: center; padding: 16px; }
-.ex-tip {
-  position: absolute; z-index: 2; width: 240px; padding: 6px 8px;
-  border: 1px solid var(--line-strong); border-radius: var(--radius-s);
-  background: var(--surface); box-shadow: var(--shadow-1);
-  font-size: 11.5px; line-height: 1.5; pointer-events: none;
-}
-
-.ex-legend { display: flex; flex-wrap: wrap; gap: 6px 14px; font-size: 12px; }
+.ex-colour, .ex-list-head { display: flex; align-items: center; gap: 10px; }
+.ex-colour select { flex: 0 1 260px; }
+.ex-list-head h3 { flex: 1 1 auto; }
+.ex-plot { position: relative; height: clamp(260px, 50vh, 520px); }
+.ex-canvas { display: block; width: 100%; height: 100%; cursor: pointer; }
+.ex-empty { position: absolute; inset: 0; background: var(--surface-2); border-radius: var(--radius); }
+.ex-tip { position: absolute; z-index: 2; width: 230px; padding: 8px 10px; border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow); font-size: 14px; pointer-events: none; }
+.ex-tip > :first-child, .ex-tip > :nth-child(2) { font-weight: 600; }
+.ex-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 14px; }
 .ex-key { display: inline-flex; align-items: center; gap: 6px; }
-.ex-key i { display: inline-block; width: 14px; height: 10px; border-radius: 2px; border: 1px solid var(--line); }
-.ex-key i.ex-ring { width: 10px; height: 10px; border-radius: 50%; border: 2px solid var(--mountain); background: transparent; }
+.ex-key i { width: 14px; height: 14px; border-radius: 2px; }
+.ex-key i.ex-ring { border: 2px solid #fff; border-radius: 50%; background: #000; box-shadow: 0 0 0 1.5px #000; }
+.ex-list { overflow-x: auto; }
+.ex-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.ex-table th, .ex-table td { padding: 5px 10px 5px 0; border-bottom: 1px solid var(--line); text-align: right; }
+.ex-table th { color: var(--ink-2); font-size: 14px; font-weight: 400; line-height: 1.2; vertical-align: bottom; }
+.ex-table :is(th, td):first-child { text-align: left; }
+.ex-table td:last-child { width: 1px; padding-right: 0; }
 
-.ex-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-.ex-list-head h3 { margin: 0; }
-.ex-list-head select { width: auto; }
-.ex-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 4px; }
-.ex-item {
-  display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 12px;
-  padding: 6px 8px; border: 1px solid var(--line); border-radius: var(--radius-s); background: var(--surface-2); font-size: 12.5px;
+@container (max-width: 619.98px) {
+  .ex-layout { grid-template-columns: minmax(0, 1fr); padding: 16px; }
 }
-@media (max-width: 519.98px) { .ex-item { grid-template-columns: minmax(0, 1fr) auto; } .ex-item > :nth-child(2) { grid-column: 1 / -1; grid-row: 2; } }
-.ex-none { padding: 6px 0; font-size: 12.5px; }

@@ -3,8 +3,11 @@
 .an-tabs { flex: none; padding: 0 10px; border-bottom: 1px solid var(--line); }
 .an-body { flex: 1 1 auto; padding: 16px 24px 24px; }
 .an-pane { display: grid; gap: 16px; max-width: 860px; margin: 0 auto; }
+.an-pane .kv + p { margin-top: 6px; }
 .an-pane p { max-width: 70ch; }
-.an-pane .kv { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); display: grid; }
+.an-pane .kv { grid-template-columns: auto minmax(0, 1fr); }
+.an { container-type: inline-size; }
+@container (min-width: 560px) { .an-pane .kv { grid-template-columns: repeat(2, auto minmax(0, 1fr)); column-gap: 12px; } .an-pane .kv > dd:nth-of-type(odd) { padding-right: 24px; } }
 .an-group { display: grid; gap: 14px; }
 .an-group figure { margin: 0; }
 .an-group canvas { display: block; width: 100%; height: 210px; }

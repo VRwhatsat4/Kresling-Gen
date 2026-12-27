@@ -69,7 +69,11 @@ is never needed.
 | `js/app/share.js` | share links: `shareHash(params)` → `#v=1&key=value…` (values that differ from the frozen `LINK_BASE`), `shareUrl(params, location)`, `readShareHash(hash)` → `null` \| `{ ok, params, ignored }` \| `{ ok: false, error }`, `LIVE_URL` |
 | `js/ui/theme.js` | `cssVar`, `PRINT`, `DASH`, `onThemeChange`, theme preference `themePref()`, `setThemePref('auto'\|'light'\|'dark')`, `nextThemePref()` (index.html applies a saved choice before the first paint) |
 | `js/ui/openfile.js` | `openDesignFile(app, file)` (Open button and drop), `installDropOpen(app)` (drop a design file anywhere on the page) |
-| `js/ui/sectionnav.js` | `mountSectionNav(container)`: the bottom section bar on phones (Design, Pattern, 3-D, Analysis) |
+| `js/ui/sectionnav.js` | `mountSectionNav(container, app)`: the view bar on phones (Design, Pattern, Molds, Analysis, Explorer); sets `store.view.screen` |
+| `js/ui/popover.js` | `popover(host, button, menu, { items, onOpen })`: every menu that opens under a button |
+| `js/ui/exportmenu.js` | `EXPORTS`, `mountExportMenu(app)` → `{ node, sync }`: the Export menu, placed by the top bar |
+| `js/ui/checks.js` | `checkList(facts)` (pure), `mountChecks`: the checks under the tube; each opens its details |
+| `js/ui/states.js` | `stateRows(design)`, `designFacts(design)` (pure), `mountStates`: sizes in both stable states |
 | `js/ui/shortcuts.js` | `keyAction(event)`, `installShortcuts(app, { fit, share, theme, help })`, `SHORTCUTS` (listed in the help dialog) |
 | `js/export/save.js` | `saveFile(filename, data, mime)`, `saveMessage(result)`, `primeSaving()`, `isHosted()` |
 | `js/export/zip.js` | `zipFiles([{name, data}])`, `crc32`, `toBytes` |
@@ -198,12 +202,15 @@ prism per ridge). `meshStats(arrayBuffer)` → `{ triangles, volume, watertight,
 ## 7. DOM, CSS and the mount protocol (agent "shell" builds; others mount into it)
 
 `index.html` (root) loads `css/app.css`, `css/flat.css`, `css/view3d.css`, `css/panels.css`,
-`css/explorer.css`, the Google Fonts link (IBM Plex Sans, IBM Plex Sans Condensed,
-IBM Plex Mono), and exactly `<script type="module" src="js/main.js"></script>`.
+`css/explorer.css`, the Google Fonts link (Sofia Sans), and exactly
+`<script type="module" src="js/main.js"></script>`.
 
-Containers (ids): `#app`, `#topbar`, `#sidebar`, `#center` with `#center-tabs` and panes
-`#pane-pattern`, `#pane-mold`, `#pane-explorer`; `#right` with `#pane-3d` and `#pane-analysis`;
-`#actions`; `#section-nav` (phones only); `#toast-root`; `#sources` (dialog). Panes are flex/grid children that fill their
+Containers (ids): `#app`, `#topbar`, `#work` with `#sidebar` (controls), `#center` (`#center-tabs`
+and the panes `#pane-pattern`, `#pane-mold`, `#pane-analysis`, `#pane-explorer`), `#pane-3d`, `#checks`
+and `#pane-states` (sizes); `#section-nav` (phones only); `#toast-root`; `#sources` (dialog).
+From 1180 px: controls, centre view, tube with checks and sizes. Below: one scrolling column (tube,
+checks, controls, sizes) beside the centre view. Below 760 px: that column or one centre view at a
+time (`#app[data-screen]`, from `store.view.screen`). Panes are flex/grid children that fill their
 area; a view fills its container (`width/height: 100%`) and must not set page-level styles.
 
 Each view module exports `mountX(container, app)` returning
@@ -217,7 +224,8 @@ Mount functions: `mountFlatView` (js/render/flat.js) → `#pane-pattern`;
 `mountMoldView` (js/render/moldview.js) → `#pane-mold`; `mountView3d` (js/render/view3d.js) →
 `#pane-3d`; `mountAnalysis` (js/ui/panels.js) → `#pane-analysis`; `mountExplorer`
 (js/ui/explorer.js) → `#pane-explorer`; `mountToolbar` (js/ui/toolbar.js) → `#topbar`;
-`mountControls` (js/ui/controls.js) → `#sidebar`; `mountActions` (js/ui/actions.js) → `#actions`;
+`mountControls` (js/ui/controls.js) → `#sidebar`; `mountChecks` (js/ui/checks.js) → `#checks`;
+`mountStates` (js/ui/states.js) → `#pane-states`;
 `mountSectionNav` (js/ui/sectionnav.js) → `#section-nav`.
 
 `app` object (built in `js/main.js`):
@@ -227,28 +235,25 @@ Views communicate only through `app.store` (e.g. the energy chart sets
 
 Shared CSS (defined in `css/app.css`; other CSS files use these and add only their own
 `.flat-*`, `.v3d-*`, `.an-*`, `.ex-*` classes):
-tokens `--bg --surface --surface-2 --surface-3 --line --line-strong --ink --ink-2 --ink-3
---accent --accent-ink --accent-soft --mountain --valley --cut --ok --warn --bad --ok-soft
---warn-soft --bad-soft --sheet --grid --focus --font-ui --font-mono --font-display
---radius-s --radius-m --shadow-1`; classes `.btn` (+ `.btn-primary`, `.btn-ghost`, `.btn-sm`),
-`.icon-btn`, `.seg` (segmented control: buttons with `aria-pressed`), `.tabs`/`.tab`
-(`aria-selected`), `.field` (label + control row), `.chip`, `.badge` (+ `.ok .warn .bad`),
-`.muted`, `.num` (tabular mono numbers), `.kv` (2-column key/value grid), `.empty-state`,
-`.scroll` (scrollable region), `.visually-hidden`. Dark theme: tokens redefined under
+tokens `--mat --mat-2 --mat-ink --mat-ink-2` (work surface) `--sheet --surface --surface-2
+--surface-3 --line --line-strong --ink --ink-2 --ink-3 --accent --accent-ink --accent-soft
+--mountain --valley --ok --warn --bad --warn-soft --bad-soft --chart-1 --chart-2 --chart-3 --focus
+--font-ui --radius --shadow`; classes `.btn` (+ `.btn-primary`, `.btn-ghost`), `.icon-btn`,
+`.on-mat` (anything on the work surface), `.seg` (buttons with `aria-pressed`), `.tabs`/`.tab`
+(`aria-selected`), `.pop-host`/`.popover`/`.pop-item`, `.num-box`, `.muted`, `.kv` (key/value grid),
+`.empty-state`, `.scroll`, `.visually-hidden`. Dark theme: tokens redefined under
 `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {…} }` and
 `:root[data-theme="dark"] {…}`; never put a colour only inside those blocks.
 
 ## 8. Visual direction
 
-Subject: a technical drawing desk for paper engineering. Workspace in cool, slightly green-grey
-neutrals; the paper sheet stays white in both themes with a faint mm grid; crease colours follow
-origami convention (mountain red solid, valley blue dashed). Accent: cutting-mat green
-(light `#2e6b4f`, dark `#5fb98f`) used sparingly for primary actions and selection.
-Type: IBM Plex Sans (UI, 13–14 px), IBM Plex Mono (all numbers/units, tabular),
-IBM Plex Sans Condensed (wordmark, section labels in small caps-like uppercase with letter-spacing).
-Dense but calm: 8 px spacing grid, 1 px hairlines, radius 6 px, no gradients, no emoji, no glows.
-Status uses chips (bistable = ok, monostable = warn, invalid = bad). Plain, specific copy
-("Snap force 3.1 N", "Folded state unreachable: twist reaches 180°").
+Simple and easy to use: every element must help to design, check or export a tube; anything else goes.
+The sheet, the tube and the plates lie on a plain cutting-mat green (`--mat`); everything else is
+black on white (white on near-black in the dark theme), and the sheet stays white in both. Red and
+blue mean mountain and valley folds only. Green, amber and red marks are check results, always with an
+icon and words. One typeface (Sofia Sans, 15 px, tabular numbers), one radius, hairlines, no
+gradients. One measure per chart. Say things once and in plain words ("Snaps between two states",
+"2.50 N to fold"), without symbols a paper folder would not know.
 
 ## 9. Done means
 

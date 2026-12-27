@@ -693,8 +693,8 @@ export function mountFlatView(container, app) {
   function fitTo(sheet, w, h) {
     const below = print.hidden ? 16 : print.offsetHeight + 24;
     const L = 46, R = 16;                              // room for the ruler on the left
-    let Tp = 36, aw, ah;                               // and on top, where the buttons fit beside the sheet
-    for (const top of [36, 56]) {
+    let Tp = 36, aw, ah;                               // and on top, more where the buttons do not fit beside the sheet
+    for (const top of [36, 78]) {
       Tp = top; aw = Math.max(40, w - L - R); ah = Math.max(40, h - Tp - below);
       cam.S = clamp(Math.min(aw / sheet.w, ah / sheet.h), ZOOM_MIN, ZOOM_MAX);
       if ((aw - sheet.w * cam.S) / 2 > toolbar.offsetWidth) break;

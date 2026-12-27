@@ -275,7 +275,7 @@ kbd {
   --bar: 52px;
   display: grid;
   grid-template-columns: 304px minmax(0, 1fr) clamp(400px, 33vw, 600px);
-  grid-template-rows: var(--bar) minmax(0, 1fr) auto auto;
+  grid-template-rows: var(--bar) minmax(340px, 1fr) auto minmax(0, auto);
   grid-template-areas:
     "top   top    top"
     "side  center tube"
@@ -362,14 +362,14 @@ kbd {
 .ctl-body { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 12px; }
 .ctl-inline { display: flex; align-items: center; gap: 10px; min-height: 30px; }
 .ctl-inline > .ctl-head { flex: 1 1 auto; }
-.ctl-inline select { flex: 0 1 170px; }
+.ctl-inline select { flex: 0 0 150px; }
 .ctl-check > .ctl-head > label { cursor: pointer; }
-.num-box { display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
+.num-box { width: 96px; display: inline-flex; align-items: center; height: 30px; border: 1px solid var(--line-strong); border-radius: var(--radius); }
 .num-box:hover { border-color: var(--ink-2); }
 .num-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
-.num-box > input { width: 58px; height: 100%; padding: 0 2px 0 6px; border: 0; background: none; font-variant-numeric: tabular-nums; text-align: right; }
+.num-box > input { flex: 1 1 0; min-width: 0; width: 0; height: 100%; padding: 0 8px 0 6px; border: 0; background: none; font-variant-numeric: tabular-nums; text-align: right; }
 .num-box > input:focus { outline: none; }
-.num-box > .unit { min-width: 8px; padding: 0 8px 0 2px; color: var(--ink-3); white-space: nowrap; }
+.num-box > .unit { margin-left: -4px; padding: 0 8px 0 0; color: var(--ink-3); white-space: nowrap; }
 .hint { margin-top: 2px; color: var(--ink-3); font-size: 14px; }
 .hint.bad { color: var(--bad); }
 .hint .btn { height: 28px; margin-top: 6px; color: var(--ink); }
@@ -386,9 +386,12 @@ kbd {
 .check.ok svg { color: var(--ok); }
 .check.warn svg { color: var(--warn); }
 .check.bad svg { color: var(--bad); }
+/* a sentence instead of a number: below its label */
+.check-tall { grid-template-columns: 18px minmax(0, 1fr); }
+.check-tall > .check-value { grid-column: 2; }
 .check-label { font-weight: 600; }
 .check-value { color: var(--ink-2); font-variant-numeric: tabular-nums; }
-#pane-states { padding: 8px 16px 14px; border-top: 1px solid var(--line); }
+#pane-states { overflow: hidden auto; padding: 8px 16px 14px; border-top: 1px solid var(--line); }
 .st-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
 .st-table th { padding: 3px 0; font-weight: 400; text-align: left; }
 .st-table thead th { color: var(--ink-3); text-align: right; }
