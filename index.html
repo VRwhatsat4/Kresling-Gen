@@ -7,7 +7,7 @@
 <meta name="description" content="Design Kresling origami tubes: exact crease pattern, 3-D fold preview, bistability, snap force, vibration and buckling checks, and fabrication exports (SVG, PDF, PNG, DXF, STL, press molds).">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Sofia+Sans:wght@400..700&display=swap">
 <link rel="stylesheet" href="css/app.css">
 <link rel="stylesheet" href="css/flat.css">
 <link rel="stylesheet" href="css/view3d.css">
@@ -19,31 +19,32 @@
 </script>
 </head>
 <body>
-<div id="app">
-  <header id="topbar" aria-label="Kresling Studio"></header>
+<div id="app" data-screen="design">
+  <header id="topbar"></header>
 
-  <aside id="sidebar" aria-label="Design parameters"></aside>
+  <div id="work">
+    <aside id="sidebar" aria-label="Design"></aside>
 
-  <main id="center">
-    <div id="center-tabs" class="tabs" role="tablist" aria-label="Centre view">
-      <button type="button" class="tab" role="tab" id="tab-pattern" data-tab="pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
-      <button type="button" class="tab" role="tab" id="tab-mold" data-tab="mold" aria-controls="pane-mold" aria-selected="false" tabindex="-1">Press molds</button>
-      <button type="button" class="tab" role="tab" id="tab-explorer" data-tab="explorer" aria-controls="pane-explorer" aria-selected="false" tabindex="-1">Explorer</button>
-    </div>
-    <section id="pane-pattern" class="pane" role="tabpanel" aria-labelledby="tab-pattern"></section>
-    <section id="pane-mold" class="pane" role="tabpanel" aria-labelledby="tab-mold" hidden></section>
-    <section id="pane-explorer" class="pane" role="tabpanel" aria-labelledby="tab-explorer" hidden></section>
-  </main>
+    <main id="center">
+      <div id="center-tabs" class="tabs on-mat" role="tablist" aria-label="Views">
+        <button type="button" class="tab" role="tab" id="tab-pattern" data-tab="pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
+        <button type="button" class="tab" role="tab" id="tab-mold" data-tab="mold" aria-controls="pane-mold" aria-selected="false" tabindex="-1">Press molds</button>
+        <button type="button" class="tab" role="tab" id="tab-analysis" data-tab="analysis" aria-controls="pane-analysis" aria-selected="false" tabindex="-1">Analysis</button>
+        <button type="button" class="tab" role="tab" id="tab-explorer" data-tab="explorer" aria-controls="pane-explorer" aria-selected="false" tabindex="-1">Explorer</button>
+      </div>
+      <section id="pane-pattern" class="pane" role="tabpanel" aria-labelledby="tab-pattern"></section>
+      <section id="pane-mold" class="pane" role="tabpanel" aria-labelledby="tab-mold" hidden></section>
+      <section id="pane-analysis" class="pane" role="tabpanel" aria-labelledby="tab-analysis" hidden></section>
+      <section id="pane-explorer" class="pane" role="tabpanel" aria-labelledby="tab-explorer" hidden></section>
+    </main>
 
-  <aside id="right" aria-label="3-D preview and analysis">
-    <section id="pane-3d" class="pane" aria-label="3-D fold preview"></section>
-    <section id="pane-analysis" class="pane" aria-label="Analysis"></section>
-  </aside>
+    <section id="pane-3d" class="pane" aria-label="Folded tube"></section>
+    <section id="checks" aria-label="Checks"></section>
+    <section id="pane-states" aria-label="Dimensions"></section>
+  </div>
 
-  <section id="actions" aria-label="Export and print"></section>
+  <nav id="section-nav" aria-label="Views"></nav>
 </div>
-
-<nav id="section-nav" class="section-nav" aria-label="Jump to section"></nav>
 
 <div id="toast-root" aria-live="polite"></div>
 

@@ -17,7 +17,8 @@ import { storage, debounce } from './util.js';
 export const STORAGE_KEY = 'kresling-studio:v1';
 
 export const VIEW_DEFAULTS = Object.freeze({
-  centerTab: 'pattern',     // 'pattern' | 'mold' | 'explorer'
+  screen: 'design',         // phones show one at a time: 'design' (tube and controls) | 'center'
+  centerTab: 'pattern',     // 'pattern' | 'mold' | 'analysis' | 'explorer'
   rightTab: 'energy',       // 'energy' | 'stiffness' | 'modal' | 'buckling'
   moldTab: 'both',          // 'mountain' | 'valley' | 'both'
   compress: 0,              // 0 = deployed .. 1 = folded (3-D view)

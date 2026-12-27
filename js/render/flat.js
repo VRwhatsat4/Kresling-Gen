@@ -1,25 +1,27 @@
-// Crease-pattern view (#pane-pattern): the printed page on a drafting desk.
-// Canvas with pan / zoom, hover inspection of creases, a floating toolbar with
-// view toggles, and a banner when the pattern needs several pages.
+// Crease-pattern view (#pane-pattern): the printed page on the work surface.
+// Canvas with pan / zoom, hover inspection of creases, zoom buttons with a view
+// menu, and one line under the sheet that says how it prints.
 //
 //   mountFlatView(container, app) -> { update(change), resize(), setActive(active) }
 //   drawSheet(ctx, opts) -> { sheet }    paints one page; pure (no store or DOM access)
 //     opts: design, pattern, layout (pattern/layout null or ignored when invalid),
 //           zoom (screen px per page mm), panX, panY (screen px of page mm 0,0),
 //           width, height (viewport px), view (store.view toggles),
-//           colors { bg, ink2, ink3 } (desk), fonts { ui, mono },
+//           colors { bg, ink } (work surface and its rulers), font,
 //           hover (index into pattern.segments | null), background (default true)
 //   sheetBounds(layout, params) -> { x, y, w, h }   paper in page mm (whole tile mosaic when tiled)
 //   nearestCrease(pattern, layout, pt, maxDist, view) -> { index, dist } | null   (page mm)
 //   describeCrease(design, layout, seg) -> { title, sub, rows: [[label, text]] }
+//   pageLine(layout) -> 'A4 portrait at 100%, one page'
 //
 // Screen px = page mm * zoom + pan; pattern mm -> page mm through layout.toPage.
-// Everything on the paper uses PRINT / DASH; the desk around it uses theme tokens.
+// Everything on the paper uses PRINT / DASH; the surface around it uses theme tokens.
 
 import { infoLines, legendFor, barIn } from '../core/info.js';
 import { layoutPattern, autoFitPercent, TILE_OVERLAP } from '../core/layout.js';
 import { PAGES } from '../core/params.js';
 import { PRINT, DASH, cssVar, onThemeChange } from '../ui/theme.js';
+import { popover } from '../ui/popover.js';
 import { el, rafThrottle, clamp, fitCanvas } from '../app/util.js';
 
 const HIT_PX = 8;                                  // hover reach, screen px
@@ -27,13 +29,13 @@ const ACTUAL = 96 / 25.4;                          // CSS px per mm at actual si
 const ZOOM_MIN = 0.05;                             // screen px per page mm
 const ZOOM_MAX = 60;
 const ZOOM_STEP = 1.25;
-const TOGGLES = ['showGrid', 'showMV', 'showMountain', 'showValley', 'showLabels', 'showTiles'];
+const SWITCHES = [['showGrid', 'Grid'], ['showMV', 'Fold colours'], ['showLabels', 'Sizes'], ['showTiles', 'Page outlines'],
+  ['showMountain', 'Mountain folds'], ['showValley', 'Valley folds']];
 const NAMES = { ring: 'Polygon fold', long: 'Long diagonal', short: 'Short diagonal', end: 'End-ring fold' };
 const LAYERS = ['valley', 'mountain', 'end', 'cut'];             // stroke order, last on top
 const TEXT_MM = { title: 3, data: 2.5, note: 2.2, small: 2.3 };   // info box type sizes on paper
-const FALLBACK_COLORS = { bg: '#e8ecea', ink2: '#44514b', ink3: '#5f6d67' };
-const FALLBACK_FONTS = { ui: '"IBM Plex Sans", system-ui, sans-serif', mono: '"IBM Plex Mono", ui-monospace, monospace' };
-const SHADOW = 'rgba(0, 0, 0, 0.22)';             // paper drop shadow, same in both themes
+const FALLBACK_COLORS = { bg: '#1f5c4c', ink: '#cfe5db' };
+const FALLBACK_FONT = '"Sofia Sans", system-ui, sans-serif';
 const DEG = 180 / Math.PI;
 const segCache = new WeakMap();                    // layout -> { pattern, xy }
 const labelCache = new WeakMap();                  // pattern -> representative segments
@@ -51,8 +53,14 @@ const layerOf = (sg) => (sg.kind === 'cut' ? 'cut' : sg.family === 'end' ? 'end'
 const inkOf = (layer, v) => (layer === 'cut' ? PRINT.cut : v.showMV === false ? PRINT.textMuted : PRINT[layer]);
 const strokeAt = (S) => clamp(0.25 * S, 1, 2.4);   // crease line width in px at zoom S
 const crisp = (v) => Math.floor(v) + 0.5;
-const plural = (k, word) => `${k} ${word}${k === 1 ? '' : 's'}`;
 const percent = (f) => `${+(f * 100).toFixed(1)}%`;
+
+/** How the sheet prints, in words. */
+export function pageLine(layout) {
+  if (!layout) return 'No pattern';
+  const { page, fits, tiles, scale } = layout;
+  return fits ? `${page.name} ${page.orient} at ${percent(scale)}, one page` : `${page.name} at ${percent(scale)}, ${tiles.length} pages`;
+}
 
 /** Segment endpoints in page mm, [ax, ay, bx, by] per segment, cached per layout. */
 function pageSegs(pattern, layout) {
@@ -143,7 +151,7 @@ export function drawSheet(ctx, opts = {}) {
     X: (x) => panX + x * S, Y: (y) => panY + y * S,
     view: opts.view || {},
     col: { ...FALLBACK_COLORS, ...(opts.colors || {}) },
-    fonts: { ...FALLBACK_FONTS, ...(opts.fonts || {}) },
+    font: opts.font || FALLBACK_FONT,
   };
   const sheet = sheetBounds(layout, design ? design.params : {});
   ctx.save();
@@ -167,13 +175,8 @@ export function drawSheet(ctx, opts = {}) {
 }
 
 function paintPaper(ctx, sh, T) {
-  ctx.save();
-  ctx.shadowColor = SHADOW;
-  ctx.shadowBlur = 16 * T.dpr;              // shadow sizes ignore the transform
-  ctx.shadowOffsetY = 2 * T.dpr;
   ctx.fillStyle = PRINT.paper;
   ctx.fillRect(T.X(sh.x), T.Y(sh.y), sh.w * T.S, sh.h * T.S);
-  ctx.restore();
 }
 
 /** Page-mm interval visible along one axis, clipped to [lo, hi]. */
@@ -214,10 +217,10 @@ function paintRulers(ctx, sh, T) {
   const tick = (mm) => (mm % 50 === 0 ? 9 : mm % 10 === 0 ? 6 : mm % 5 === 0 ? 4 : 2.5);
   const top = Math.round(T.Y(sh.y)) - 4, left = Math.round(T.X(sh.x)) - 4;
   ctx.save();
-  ctx.strokeStyle = T.col.ink3;
-  ctx.fillStyle = T.col.ink2;
+  ctx.strokeStyle = T.col.ink;
+  ctx.fillStyle = T.col.ink;
   ctx.lineWidth = 1;
-  ctx.font = `10px ${T.fonts.mono}`;
+  ctx.font = `12px ${T.font}`;
   ctx.beginPath();
   if (top > 0 && top < T.H + 20) {
     const [a, b] = visible(T, 'x', sh.x, sh.x + sh.w);
@@ -338,7 +341,7 @@ function paintTiles(ctx, layout, T) {
   if (layout.tiles[0].w * S >= 48) {
     layout.tiles.forEach((t, i) => {
       const x = T.X(t.x) + (t.col > 0 ? ov : 0) + 6, y = T.Y(t.y) + (t.row > 0 ? ov : 0) + 6;
-      pill(ctx, `Page ${i + 1}`, x, y, { font: `600 11px ${T.fonts.ui}`, fg: PRINT.text, bg: PRINT.paper, border: PRINT.tab, corner: true });
+      pill(ctx, `Page ${i + 1}`, x, y, { font: `600 12px ${T.font}`, fg: PRINT.text, bg: PRINT.paper, border: PRINT.tab, corner: true });
     });
   }
   ctx.restore();
@@ -348,7 +351,7 @@ function paintTiles(ctx, layout, T) {
 function paintLabels(ctx, pattern, layout, T) {
   const b = layout.box, sc = layout.scale;
   const x0 = T.X(b.x), x1 = T.X(b.x + b.w), y0 = T.Y(b.y), y1 = T.Y(b.y + b.h);
-  const style = { font: `11px ${T.fonts.mono}`, fg: PRINT.text, bg: PRINT.paper };
+  const style = { font: `12px ${T.font}`, fg: PRINT.text, bg: PRINT.paper };
   const dim = (mm) => `${mm.toFixed(2)} mm${Math.abs(sc - 1) > 1e-9 ? ` (${(mm * sc).toFixed(1)} printed)` : ''}`;
   ctx.save();
   ctx.strokeStyle = PRINT.textMuted;
@@ -449,7 +452,7 @@ function paintInfo(ctx, design, pattern, layout, T) {
   let lay = null;
   const legend = legendFor(pattern);
   for (const f of [1, 0.9, 0.8, 0.7, 0.6]) {
-    lay = layoutInfo(ctx, lines, legend, box, layout.scale, f, T.fonts.ui);
+    lay = layoutInfo(ctx, lines, legend, box, layout.scale, f, T.font);
     if (lay.h <= box.h) break;
   }
   ctx.save();
@@ -523,13 +526,13 @@ function paintText(ctx, op, T, align = 'left') {
   ctx.textAlign = align;
   ctx.textBaseline = 'top';
   if (px < 3.5) {                              // too small to read: a grey bar of the same length
-    const w = measureMM(ctx, op.text, op.size, op.weight, T.fonts.ui) * T.S;
+    const w = measureMM(ctx, op.text, op.size, op.weight, T.font) * T.S;
     ctx.save();
     ctx.globalAlpha *= 0.25;
     ctx.fillRect(align === 'center' ? x - w / 2 : x, y + px * 0.25, w, px * 0.55);
     ctx.restore();
   } else {
-    ctx.font = `${op.weight} ${px}px ${T.fonts.ui}`;
+    ctx.font = `${op.weight} ${px}px ${T.font}`;
     ctx.fillText(op.text, x, y);
   }
 }
@@ -578,12 +581,12 @@ function paintMessage(ctx, text, sh, T) {
   ctx.save();
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `13px ${T.fonts.ui}`;
+  ctx.font = `15px ${T.font}`;
   const lines = wrapWords(text, maxW, (s) => ctx.measureText(s).width);
-  const lh = 19, top = cy - (lines.length * lh + 4) / 2;
+  const lh = 21, top = cy - (lines.length * lh + 4) / 2;
   ctx.fillStyle = PRINT.textMuted;
   lines.forEach((ln, i) => ctx.fillText(ln, cx, top + (i + 1) * lh + 4));
-  ctx.font = `600 14px ${T.fonts.ui}`;
+  ctx.font = `600 16px ${T.font}`;
   ctx.fillStyle = PRINT.text;
   ctx.fillText('No crease pattern for this design', cx, top);
   ctx.restore();
@@ -596,50 +599,33 @@ export function mountFlatView(container, app) {
   const cam = { S: 1, panX: 0, panY: 0, fitted: false, user: false, key: '', w: 0, h: 0 };
   const pts = new Map();                       // active pointers (pan / pinch)
   let active = true, hover = null, hoverPat = null, tipFor = -1, tipCursor = null, lastPt = null;
-  let colors = null, fonts = null, statusFor, drag = null, pinch = null, gestureS = null;
+  let theme = null, statusFor, drag = null, pinch = null, gestureS = null;
   const requestRender = rafThrottle(() => render());
   const hoverLater = rafThrottle((p) => hoverAt(p));
 
   // ── DOM ──
-  const toggles = [];
-  const toggle = (key, label, title, cls) => {
-    const b = el('button', { type: 'button', class: cls, 'data-key': key, 'aria-pressed': 'true', title, onclick: () => flip(key) }, label);
-    toggles.push(b);
-    return b;
-  };
-  const tool = (icon, label, key, fn, extra = {}) => el('button', {
-    type: 'button', class: 'icon-btn flat-tool', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick: fn, ...extra,
-    html: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[icon]}</svg>`,
+  const tool = (icon, label, key, fn) => el('button', {
+    type: 'button', class: 'icon-btn', 'aria-label': label, title: key ? `${label} (${key})` : label, onclick: fn,
+    html: `<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${ICONS[icon]}</svg>`,
   });
   const canvas = el('canvas', { class: 'flat-canvas', tabindex: '0', role: 'img', 'aria-label': 'Crease pattern', 'aria-describedby': `${id}-help` });
   const tip = el('div', { class: 'flat-tip', hidden: true, 'aria-hidden': 'true' });
-  const bannerText = el('p', { class: 'flat-banner-text' });
-  const tilesBtn = toggle('showTiles', 'Page outlines', 'Show where each printed page begins', 'btn btn-sm btn-ghost flat-banner-btn');
-  const banner = el('div', { class: 'flat-banner', role: 'status', hidden: true }, bannerText, tilesBtn);
-  const zoomBtn = el('button', { type: 'button', class: 'btn btn-sm btn-ghost flat-zoom', title: 'Show at actual size (100%)', onclick: () => zoomBy(ACTUAL / cam.S) }, '100%');
-  const menu = el('div', { class: 'flat-menu', id: `${id}-menu`, hidden: true },
-    el('div', { class: 'flat-menu-label', id: `${id}-show` }, 'Show'),
-    el('div', { class: 'seg flat-menu-seg', role: 'group', 'aria-labelledby': `${id}-show` },
-      toggle('showGrid', 'Grid', 'Millimetre grid on the sheet'),
-      toggle('showMV', 'Colours', 'Colour creases by mountain and valley'),
-      toggle('showLabels', 'Labels', 'Overall size and crease lengths'),
-      toggle('showTiles', 'Pages', 'Page outlines when the pattern needs several pages')),
-    el('div', { class: 'flat-menu-label', id: `${id}-folds` }, 'Folds'),
-    el('div', { class: 'seg flat-menu-seg', role: 'group', 'aria-labelledby': `${id}-folds` },
-      toggle('showMountain', 'Mountain', 'Show mountain folds'),
-      toggle('showValley', 'Valley', 'Show valley folds')));
-  const menuBtn = tool('options', 'View options', '', () => setMenu(menu.hidden),
-    { 'aria-haspopup': 'true', 'aria-expanded': 'false', 'aria-controls': `${id}-menu` });
+  const zoomBtn = el('button', { type: 'button', class: 'btn flat-zoom', title: 'Show at actual size', onclick: () => zoomBy(ACTUAL / cam.S) }, '100%');
+  const boxes = SWITCHES.map(([key, label]) => [key, el('input', { type: 'checkbox', onchange: (e) => store.setView({ [key]: e.target.checked }) }), label]);
+  const menuBtn = tool('options', 'What to show', '', null);
+  const menu = el('div', { class: 'popover', role: 'group', 'aria-label': 'What to show' },
+    boxes.map(([, box, label]) => el('label', { class: 'pop-check' }, box, label)));
+  const menuHost = el('div', { class: 'pop-host pop-end' }, menuBtn, menu);
+  const options = popover(menuHost, menuBtn, menu, { items: 'input' });
   const toolbar = el('div', { class: 'flat-toolbar', role: 'group', 'aria-label': 'Pattern view' },
-    tool('minus', 'Zoom out', '−', () => zoomBy(1 / ZOOM_STEP)),
-    zoomBtn,
-    tool('plus', 'Zoom in', '+', () => zoomBy(ZOOM_STEP)),
-    tool('fit', 'Fit page to view', '0 or double-click', () => fitNow()),
-    el('span', { class: 'flat-sep', 'aria-hidden': 'true' }),
-    menuBtn, menu);
+    tool('minus', 'Zoom out', '−', () => zoomBy(1 / ZOOM_STEP)), zoomBtn, tool('plus', 'Zoom in', '+', () => zoomBy(ZOOM_STEP)),
+    tool('fit', 'Show the whole page', '0 or double-click', () => fitNow()), menuHost);
+  const printText = el('p', { role: 'status' });
+  const fitBtn = el('button', { type: 'button', class: 'btn', title: 'Shortcut: F', onclick: () => app.fitToPage() });
+  const print = el('div', { class: 'flat-print' }, printText, fitBtn);
   const help = el('p', { class: 'visually-hidden', id: `${id}-help` },
-    'Drag to pan, scroll or pinch to zoom. Keys: plus and minus zoom, 0 fits the page, arrow keys pan. Point at a crease to see its length and angle.');
-  container.append(el('div', { class: 'flat-view' }, canvas, toolbar, tip, banner, help));
+    'Drag to pan, scroll or pinch to zoom. Keys: plus and minus zoom, 0 shows the whole page, arrow keys pan. Point at a crease to see its length and angle.');
+  container.append(el('div', { class: 'flat-view on-mat' }, canvas, toolbar, tip, print, help));
 
   // ── state helpers ──
   function data() {
@@ -647,45 +633,31 @@ export function mountFlatView(container, app) {
     const ok = !!(design.valid && pattern && layout);
     return { design, pattern: ok ? pattern : null, layout: ok ? layout : null };
   }
-  function flip(key) { store.setView({ [key]: store.view[key] === false }); syncToggles(); requestRender(); }
-  function syncToggles() { for (const b of toggles) b.setAttribute('aria-pressed', String(store.view[b.dataset.key] !== false)); }
+  function syncSwitches() { for (const [key, box] of boxes) box.checked = store.view[key] !== false; }
   function readTheme() {
-    colors = { bg: cssVar('--bg') || FALLBACK_COLORS.bg, ink2: cssVar('--ink-2') || FALLBACK_COLORS.ink2, ink3: cssVar('--ink-3') || FALLBACK_COLORS.ink3 };
-    fonts = { ui: cssVar('--font-ui') || FALLBACK_FONTS.ui, mono: cssVar('--font-mono') || FALLBACK_FONTS.mono };
+    theme = { colors: { bg: cssVar('--mat') || FALLBACK_COLORS.bg, ink: cssVar('--mat-ink-2') || FALLBACK_COLORS.ink }, font: cssVar('--font-ui') || FALLBACK_FONT };
   }
 
-  // Banner and canvas label follow the layout (only rebuilt when it changes).
-  // The banner speaks up whenever the printed pattern page(s) cannot carry the
-  // legend and scale bar: a tiled print, or a sheet that nearly fills its page.
+  // The line under the sheet and the canvas label follow the layout (only rebuilt when it changes).
   function syncStatus({ design, pattern, layout }) {
     if ((layout || design) === statusFor) return;
     statusFor = layout || design;
-    const tiled = !!(layout && !layout.fits);
-    const crowded = !!(layout && layout.fits && !layout.info);
-    if (tiled || crowded) {
-      const page = layout.page.name, orient = design.params.orient;
-      const fixed = orient === 'portrait' || orient === 'landscape';
-      // Fit to page keeps the chosen orientation, so it is checked the same way
-      const fit = autoFitPercent(pattern, design.params);
-      const atFit = layoutPattern(pattern, { ...design.params, scale: fit });
-      if (tiled) {
-        const n = layout.tiles.length;
-        const cols = 1 + Math.max(...layout.tiles.map((t) => t.col)), rows = 1 + Math.max(...layout.tiles.map((t) => t.row));
-        const grid = cols === 1 ? `${rows} down` : rows === 1 ? `${cols} across` : `${cols} across × ${rows} down`;
-        bannerText.replaceChildren(el('strong', {}, `Needs ${plural(n, 'page')}.`),
-          ` At ${percent(layout.scale)} the pattern is larger than one ${page} page, so exports tile it ${grid} with ${TILE_OVERLAP} mm overlap. The PDF ends with a page for the legend and scale bar. `,
-          atFit.fits ? `Fit to page in the action bar (or press F) scales it to ${fit}% so it prints on one page.`
-            : `Even Fit to page in the action bar cannot fit it on one ${page}${fixed ? ` ${orient}` : ''} page; choose ${fixed ? 'Auto orientation, ' : ''}a larger paper size or fewer floors.`);
-      } else {
-        bannerText.replaceChildren(el('strong', {}, 'No room for the legend on this page.'),
-          ` The sheet nearly fills the ${page} page, so the legend, scale bar and print notes go on a page of their own: the last page of the PDF, or a separate legend file with SVG and PNG. `,
-          atFit.fits && atFit.info && fit < layout.scale * 100 ? `Fit to page in the action bar (or press F) scales the sheet to ${fit}% and makes room.` : '');
-      }
+    const tiled = Boolean(layout && !layout.fits), crowded = Boolean(layout && layout.fits && !layout.info);
+    let advice = '', fit = 0;
+    if (tiled || crowded) {                            // what Fit to one page would do (it keeps the chosen orientation)
+      const pct = autoFitPercent(pattern, design.params);
+      const at = layoutPattern(pattern, { ...design.params, scale: pct });
+      if (at.fits && (tiled || (at.info && pct < layout.scale * 100))) fit = pct;
+      if (crowded) advice = 'The legend and scale bar go on a second page.';
+      else if (fit) advice = `Glue the pages together with ${TILE_OVERLAP} mm overlap.`;
+      else advice = `Too large for one page: choose ${design.params.orient === 'auto' ? '' : 'automatic orientation, '}larger paper or fewer floors.`;
     }
-    banner.hidden = !(tiled || crowded);
-    tilesBtn.hidden = !tiled;
+    print.hidden = !layout;
+    printText.textContent = layout ? `${pageLine(layout)}. ${advice}` : '';
+    fitBtn.hidden = !fit;
+    fitBtn.textContent = `Fit to one page (${fit}%)`;
     canvas.setAttribute('aria-label', layout
-      ? `Crease pattern, ${design.n} sides, ${design.totalFloors} floors, ${pattern.width.toFixed(1)} × ${pattern.height.toFixed(1)} mm, ${tiled ? `tiled to ${plural(layout.tiles.length, `${layout.page.name} page`)}` : `on one ${layout.page.name} ${layout.page.orient} page`} at ${percent(layout.scale)}${crowded ? ', legend on a separate page' : ''}`
+      ? `Crease pattern, ${design.n} sides, ${design.totalFloors} floors, ${pattern.width.toFixed(1)} by ${pattern.height.toFixed(1)} mm, ${pageLine(layout)}`
       : `No crease pattern: ${design.errors[0] || 'invalid design'}`);
   }
 
@@ -704,25 +676,29 @@ export function mountFlatView(container, app) {
       else { cam.panX += (w - cam.w) / 2; cam.panY += (h - cam.h) / 2; }   // keep the centre
     }
     cam.key = key; cam.w = w; cam.h = h;
-    if (!colors) readTheme();
+    if (!theme) readTheme();
     try {
       drawSheet(ctx, {
         ...d, zoom: cam.S, panX: cam.panX, panY: cam.panY, width: w, height: h,
-        view: store.view, colors, fonts, hover: d.pattern === hoverPat ? hover : null,
+        view: store.view, ...theme, hover: d.pattern === hoverPat ? hover : null,
       });
     } catch (err) {
       console.error('Pattern view could not draw:', err);
     }
     const z = `${Math.round((cam.S / ACTUAL) * 100)}%`;
-    if (zoomBtn.textContent !== z) { zoomBtn.textContent = z; zoomBtn.setAttribute('aria-label', `Zoom ${z}; show at actual size`); }
+    if (zoomBtn.textContent !== z) { zoomBtn.textContent = z; zoomBtn.setAttribute('aria-label', `Zoom ${z}, show at actual size`); }
   }
 
   // ── camera ──
   function fitTo(sheet, w, h) {
-    const below = banner.hidden ? 16 : banner.offsetHeight + 24;
-    const L = 46, R = 16, Tp = 52;                     // room for rulers and the toolbar
-    const aw = Math.max(40, w - L - R), ah = Math.max(40, h - Tp - below);
-    cam.S = clamp(Math.min(aw / sheet.w, ah / sheet.h), ZOOM_MIN, ZOOM_MAX);
+    const below = print.hidden ? 16 : print.offsetHeight + 24;
+    const L = 46, R = 16;                              // room for the ruler on the left
+    let Tp = 36, aw, ah;                               // and on top, where the buttons fit beside the sheet
+    for (const top of [36, 56]) {
+      Tp = top; aw = Math.max(40, w - L - R); ah = Math.max(40, h - Tp - below);
+      cam.S = clamp(Math.min(aw / sheet.w, ah / sheet.h), ZOOM_MIN, ZOOM_MAX);
+      if ((aw - sheet.w * cam.S) / 2 > toolbar.offsetWidth) break;
+    }
     cam.panX = L + (aw - sheet.w * cam.S) / 2 - sheet.x * cam.S;
     cam.panY = Tp + (ah - sheet.h * cam.S) / 2 - sheet.y * cam.S;
     cam.fitted = true; cam.user = false;
@@ -779,22 +755,6 @@ export function mountFlatView(container, app) {
     tip.style.transform = `translate(${Math.round(Math.max(8, left))}px, ${Math.round(Math.max(8, top))}px)`;
   }
 
-  // ── menu ──
-  const outside = (e) => { if (!toolbar.contains(e.target)) setMenu(false); };
-  function setMenu(open) {
-    menu.hidden = !open;
-    menuBtn.setAttribute('aria-expanded', String(open));
-    if (open) { syncToggles(); document.addEventListener('pointerdown', outside, true); }
-    else document.removeEventListener('pointerdown', outside, true);
-  }
-  toolbar.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || menu.hidden) return;
-    e.preventDefault();
-    e.stopPropagation();
-    setMenu(false);
-    menuBtn.focus();
-  });
-
   // ── pointer, wheel and keyboard ──
   const local = (e) => { const r = canvas.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const pinchInfo = () => {
@@ -803,7 +763,6 @@ export function mountFlatView(container, app) {
   };
   canvas.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    if (!menu.hidden) setMenu(false);
     try { canvas.setPointerCapture(e.pointerId); } catch { /* pointer already released */ }
     const p = local(e);
     pts.set(e.pointerId, p);
@@ -877,21 +836,21 @@ export function mountFlatView(container, app) {
     e.preventDefault();
   });
 
-  onThemeChange(() => { colors = null; requestRender(); });
+  onThemeChange(() => { theme = null; requestRender(); });
   if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', () => requestRender());
-  syncToggles();
+  syncSwitches();
   render();
 
   return {
     update(change = {}) {
       if (change.kind === 'view') {
         const keys = change.keys || [];
-        if (!keys.some((k) => k === '*' || TOGGLES.includes(k))) return;
-        syncToggles();
+        if (!keys.some((k) => k === '*' || SWITCHES.some(([s]) => s === k))) return;
+        syncSwitches();
         const p = store.pattern(), sg = hover !== null && p ? p.segments[hover] : null;
         if (hover !== null && (!sg || !shown(sg, store.view))) setHover(null);
       } else if (change.kind === 'theme') {
-        colors = null;
+        theme = null;
       } else if (change.kind === 'params') {
         setHover(null);
         if (lastPt) hoverLater(lastPt);
@@ -903,7 +862,7 @@ export function mountFlatView(container, app) {
       active = !!on;
       if (active) { render(); return; }
       setHover(null);
-      if (!menu.hidden) setMenu(false);
+      options.close();
       pts.clear(); drag = null; pinch = null;
       canvas.classList.remove('is-panning');
     },

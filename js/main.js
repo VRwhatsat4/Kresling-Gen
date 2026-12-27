@@ -16,7 +16,9 @@ import { mountControls } from './ui/controls.js';
 import { mountToolbar, copyShareLink, cycleTheme } from './ui/toolbar.js';
 import { installDropOpen } from './ui/openfile.js';
 import { mountSectionNav } from './ui/sectionnav.js';
-import { mountActions, makeExporter, fitToPage } from './ui/actions.js';
+import { makeExporter, fitToPage } from './ui/actions.js';
+import { mountChecks } from './ui/checks.js';
+import { mountStates } from './ui/states.js';
 import { mountSources } from './ui/sources.js';
 import { installShortcuts } from './ui/shortcuts.js';
 import { mountFlatView } from './render/flat.js';
@@ -25,7 +27,7 @@ import { mountView3d } from './render/view3d.js';
 import { mountAnalysis } from './ui/panels.js';
 import { mountExplorer } from './ui/explorer.js';
 
-const CENTER = { pattern: 'pane-pattern', mold: 'pane-mold', explorer: 'pane-explorer' };
+const CENTER = { pattern: 'pane-pattern', mold: 'pane-mold', analysis: 'pane-analysis', explorer: 'pane-explorer' };
 
 function boot() {
   const store = createStore();
@@ -38,6 +40,7 @@ function boot() {
       return res;
     },
     exportAs: null,
+    fitToPage: () => fitToPage(app),
   };
   app.exportAs = makeExporter(app);
   primeSaving();
@@ -66,11 +69,12 @@ function boot() {
   mount('controls', 'sidebar', mountControls);
   mount('pattern view', CENTER.pattern, mountFlatView);
   mount('mold view', CENTER.mold, mountMoldView);
+  mount('analysis', CENTER.analysis, mountAnalysis);
   mount('explorer', CENTER.explorer, mountExplorer);
   mount('3-D view', 'pane-3d', mountView3d);
-  mount('analysis panel', 'pane-analysis', mountAnalysis);
-  mount('export bar', 'actions', mountActions);
-  mount('section bar', 'section-nav', mountSectionNav);
+  mount('checks', 'checks', mountChecks);
+  mount('dimensions', 'pane-states', mountStates);
+  mount('view switcher', 'section-nav', mountSectionNav);
 
   function deliver(rec, change) {
     try { rec.view.update(change); } catch (e) { console.error(`${rec.name} update failed`, e); }
@@ -136,7 +140,7 @@ function boot() {
   }
 
   installShortcuts(app, {
-    fit: () => fitToPage(app),
+    fit: app.fitToPage,
     share: () => copyShareLink(app),
     theme: () => cycleTheme(app),
     help: () => sources.open(),

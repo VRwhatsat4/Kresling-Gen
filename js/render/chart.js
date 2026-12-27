@@ -1,22 +1,25 @@
-// Small canvas line chart: linear/log axes with 1-2-5 ticks, optional second
-// y axis, shaded bands, vertical lines, labelled markers, legend, crosshair.
+// Small canvas line chart: one x axis and one y axis (linear or log, 1-2-5 ticks), shaded
+// bands, a dashed reference line, labelled points, a legend for two or more lines, crosshair.
+// Two measures get two charts, one under the other; `left` lines their plots up.
 //
-//   drawChart(ctx, w, h, spec) -> { plot: {x, y, w, h}, sx, sy, sy2, invertX(px), hasY2 }
+//   drawChart(ctx, w, h, spec) -> { plot: { x, y, w, h }, sx, sy, invertX(px) }
 //   spec = {
-//     x:  { label, min, max, log, format },  y: {...},  y2: {...} (optional)
-//     series:  [{ x[], y[], axis: 'y'|'y2', color, width, dash, fill, label }]   (null = gap)
+//     x: { label, min, max, log },  y: { min, max, log }    what y is belongs in the heading
+//     series:  [{ x[], y[], color, width, dash, fill, label }]           null = gap
 //     bands:   [{ x0, x1, color }]
-//     vlines:  [{ x, color, dash, label }]
-//     markers: [{ x, y, axis, color, label, shape: 'dot'|'ring'|'diamond', place: 'above'|'below' }]
+//     vlines:  [{ x, label }]
+//     markers: [{ x, y, color, label, place: 'above' | 'below' }]
 //     hoverX:  number | null      draws a crosshair at this x
-//     legend:  true | false
+//     left:    px kept free for the y numbers (at least)
 //   }
-// Colours come from the theme tokens (cssVar); pass colours as CSS strings.
+//   axisTicks(min, max, log, target), tickFormat(v, log), autoRange(series, options)
+// Colours come from the theme tokens (cssVar); text is always ink, never a line's colour.
 // Coordinates are CSS pixels (use fitCanvas first).
 
 import { cssVar } from '../ui/theme.js';
 
-const FONT_SIZE = 10.5;
+const FONT_SIZE = 12;
+const ROW = 18;                                    // px per legend row
 
 function niceStep(span, target) {
   const raw = span / Math.max(1, target);
@@ -59,12 +62,11 @@ export function tickFormat(v, log) {
   return String(Number(v.toPrecision(4)));
 }
 
-/** Range of the finite values of the series on one axis, padded. */
-export function autoRange(series, axis, key = 'y', { log = false, includeZero = false, pad = 0.06 } = {}) {
+/** Range of the finite values of all series, padded. */
+export function autoRange(series, { log = false, includeZero = false, pad = 0.06 } = {}) {
   let lo = Infinity, hi = -Infinity;
   for (const s of series) {
-    if ((s.axis || 'y') !== axis && key === 'y') continue;
-    for (const v of s[key]) {
+    for (const v of s.y) {
       if (v === null || v === undefined || !Number.isFinite(v)) continue;
       if (log && v <= 0) continue;
       if (v < lo) lo = v;
@@ -95,209 +97,148 @@ function scaleOf(ax, a, b) {
   return f;
 }
 
-function measure(ctx, text) { return ctx.measureText(text).width; }
+const measure = (ctx, text) => ctx.measureText(text).width;
+const usable = (v, ax) => v !== null && v !== undefined && Number.isFinite(v) && !(ax.log && v <= 0);
 
 export function drawChart(ctx, w, h, spec) {
-  const ink = cssVar('--ink'), ink2 = cssVar('--ink-2'), ink3 = cssVar('--ink-3');
-  const line = cssVar('--line'), lineStrong = cssVar('--line-strong'), surface = cssVar('--surface');
-  const mono = cssVar('--font-mono') || 'monospace';
+  const ink = cssVar('--ink'), ink2 = cssVar('--ink-2');
+  const line = cssVar('--line'), axis = cssVar('--line-strong'), surface = cssVar('--surface');
+  const X = spec.x, Y = spec.y;
   ctx.save();
-  ctx.font = `${FONT_SIZE}px ${mono}`;
+  ctx.font = `${FONT_SIZE}px ${cssVar('--font-ui') || 'sans-serif'}`;
   ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
 
-  const X = spec.x, Y = spec.y, Y2 = spec.y2 || null;
-  const fx = X.format || ((v) => tickFormat(v, X.log));
-  const fy = Y.format || ((v) => tickFormat(v, Y.log));
-  const fy2 = Y2 ? (Y2.format || ((v) => tickFormat(v, Y2.log))) : null;
-  const yTicks = axisTicks(Y.min, Y.max, Y.log, Math.max(3, Math.round(h / 55)));
-  const y2Ticks = Y2 ? axisTicks(Y2.min, Y2.max, Y2.log, Math.max(3, Math.round(h / 55))) : [];
-  const yLabW = Math.max(...yTicks.map((v) => measure(ctx, fy(v))), 10);
-  const y2LabW = Y2 ? Math.max(...y2Ticks.map((v) => measure(ctx, fy2(v))), 10) : 0;
-  const legendItems = spec.legend === false ? [] : spec.series.filter((s) => s.label);
-  const left = 8 + 14 + yLabW + 6;
-  const right = Y2 ? 8 + 14 + y2LabW + 6 : 14;
-  // legend rows: wrap entries across the plot width (at most 3 rows)
-  const legendRows = [];
-  {
-    const avail = Math.max(60, w - left - right);
+  // ── room: numbers on the left, legend on top, x numbers and label below ──
+  const yTicks = axisTicks(Y.min, Y.max, Y.log, Math.max(2, Math.round(h / 60)));
+  const yText = yTicks.map((v) => tickFormat(v, Y.log));
+  const left = Math.max(spec.left || 0, 10 + Math.max(...yText.map((t) => measure(ctx, t)), 10));
+  const named = spec.series.filter((s) => s.label);
+  const legend = [];
+  if (named.length > 1) {
     let row = [], x = 0;
-    for (const s of legendItems) {
-      const iw = 20 + measure(ctx, s.label) + 14;
-      if (row.length && x + iw > avail) { legendRows.push(row); row = []; x = 0; }
-      row.push(s); x += iw;
+    for (const s of named) {
+      const need = 26 + measure(ctx, s.label) + 16;
+      if (row.length && x + need > w - left) { legend.push(row); row = []; x = 0; }
+      row.push(s); x += need;
     }
-    if (row.length) legendRows.push(row);
-    legendRows.splice(3);
+    legend.push(row);
   }
-  const top = legendRows.length ? 8 + legendRows.length * 14 : 10;
-  const bottom = 8 + 14 + 16;
-  const plot = { x: left, y: top, w: Math.max(10, w - left - right), h: Math.max(10, h - top - bottom) };
-  const sx = scaleOf(X, plot.x, plot.x + plot.w);
-  const sy = scaleOf(Y, plot.y + plot.h, plot.y);
-  const sy2 = Y2 ? scaleOf(Y2, plot.y + plot.h, plot.y) : null;
+  const top = 8 + legend.length * ROW, bottom = X.label ? 40 : 22;
+  const plot = { x: left, y: top, w: Math.max(10, w - left - 12), h: Math.max(10, h - top - bottom) };
+  const right = plot.x + plot.w, foot = plot.y + plot.h;
+  const sx = scaleOf(X, plot.x, right), sy = scaleOf(Y, foot, plot.y);
 
-  // bands
   for (const b of spec.bands || []) {
-    const x0 = Math.max(plot.x, Math.min(sx(b.x0), sx(b.x1))), x1 = Math.min(plot.x + plot.w, Math.max(sx(b.x0), sx(b.x1)));
-    if (x1 <= x0) continue;
-    ctx.fillStyle = b.color;
-    ctx.fillRect(x0, plot.y, x1 - x0, plot.h);
+    const x0 = Math.max(plot.x, Math.min(sx(b.x0), sx(b.x1))), x1 = Math.min(right, Math.max(sx(b.x0), sx(b.x1)));
+    if (x1 > x0) { ctx.fillStyle = b.color; ctx.fillRect(x0, plot.y, x1 - x0, plot.h); }
   }
-  // grid + ticks
-  const xTicks = axisTicks(X.min, X.max, X.log, Math.max(3, Math.round(plot.w / 80)));
-  ctx.lineWidth = 1;
-  ctx.strokeStyle = line;
-  ctx.beginPath();
-  for (const v of xTicks) { const p = Math.round(sx(v)) + 0.5; ctx.moveTo(p, plot.y); ctx.lineTo(p, plot.y + plot.h); }
-  for (const v of yTicks) { const p = Math.round(sy(v)) + 0.5; ctx.moveTo(plot.x, p); ctx.lineTo(plot.x + plot.w, p); }
-  ctx.stroke();
-  ctx.strokeStyle = lineStrong;
-  ctx.strokeRect(Math.round(plot.x) + 0.5, Math.round(plot.y) + 0.5, Math.round(plot.w), Math.round(plot.h));
 
-  ctx.fillStyle = ink2;
-  ctx.textAlign = 'center';
-  let lastRight = -Infinity;
-  for (const v of xTicks) {
-    const p = sx(v), t = fx(v), tw = measure(ctx, t);
-    if (p - tw / 2 < lastRight + 6) continue;
-    ctx.fillText(t, p, plot.y + plot.h + 10);
-    lastRight = p + tw / 2;
-  }
-  ctx.textAlign = 'right';
-  for (const v of yTicks) ctx.fillText(fy(v), plot.x - 6, sy(v));
-  if (Y2) { ctx.textAlign = 'left'; for (const v of y2Ticks) ctx.fillText(fy2(v), plot.x + plot.w + 6, sy2(v)); }
-
-  // axis labels
-  ctx.fillStyle = ink3;
-  ctx.textAlign = 'center';
-  if (X.label) ctx.fillText(X.label, plot.x + plot.w / 2, h - 9);
-  const vlabel = (text, x, color) => {
-    ctx.save(); ctx.translate(x, plot.y + plot.h / 2); ctx.rotate(-Math.PI / 2);
-    ctx.fillStyle = color || ink3; ctx.fillText(text, 0, 0); ctx.restore();
+  // ── grid and numbers ──
+  const hair = (y, color) => {
+    const p = Math.round(y) + 0.5;
+    ctx.strokeStyle = color; ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(plot.x, p); ctx.lineTo(right, p); ctx.stroke();
   };
-  if (Y.label) vlabel(Y.label, 10, Y.color);
-  if (Y2 && Y2.label) vlabel(Y2.label, w - 10, Y2.color);
+  for (const v of yTicks) hair(sy(v), line);
+  hair(!Y.log && Y.min < 0 && Y.max > 0 ? sy(0) : foot, axis);
+  ctx.fillStyle = ink2;
+  ctx.textAlign = 'right';
+  yTicks.forEach((v, i) => ctx.fillText(yText[i], plot.x - 8, sy(v)));
+  ctx.textAlign = 'center';
+  let used = -Infinity;
+  for (const v of axisTicks(X.min, X.max, X.log, Math.max(3, Math.round(plot.w / 80)))) {
+    const t = tickFormat(v, X.log), tw = measure(ctx, t), p = clampTo(sx(v), tw, 0, w);
+    if (p - tw / 2 < used + 8) continue;
+    ctx.fillText(t, p, foot + 12);
+    used = p + tw / 2;
+  }
+  if (X.label) ctx.fillText(X.label, plot.x + plot.w / 2, foot + 30);
 
-  // series (clipped to the plot)
+  // ── lines ──
   ctx.save();
   ctx.beginPath(); ctx.rect(plot.x, plot.y, plot.w, plot.h); ctx.clip();
   for (const s of spec.series) {
-    const sY = (s.axis || 'y') === 'y2' && sy2 ? sy2 : sy;
-    const axis = (s.axis || 'y') === 'y2' && Y2 ? Y2 : Y;
-    const pts = [];
+    const runs = [[]];
     for (let i = 0; i < s.x.length; i++) {
-      const v = s.y[i];
-      if (v === null || v === undefined || !Number.isFinite(v) || (axis.log && v <= 0) || (X.log && s.x[i] <= 0)) { pts.push(null); continue; }
-      pts.push([sx(s.x[i]), sY(v)]);
+      if (usable(s.y[i], Y) && usable(s.x[i], X)) runs[runs.length - 1].push([sx(s.x[i]), sy(s.y[i])]);
+      else if (runs[runs.length - 1].length) runs.push([]);
     }
-    if (s.fill) {
-      ctx.fillStyle = s.fill;
-      const base = sY(axis.log ? axis.min : Math.max(axis.min, Math.min(axis.max, 0)));
-      let run = [];
-      const flush = () => {
-        if (run.length > 1) {
-          ctx.beginPath(); ctx.moveTo(run[0][0], base);
-          for (const p of run) ctx.lineTo(p[0], p[1]);
-          ctx.lineTo(run[run.length - 1][0], base); ctx.closePath(); ctx.fill();
-        }
-        run = [];
-      };
-      for (const p of pts) { if (p) run.push(p); else flush(); }
-      flush();
+    const base = sy(Y.log ? Y.min : Math.max(Y.min, Math.min(Y.max, 0)));
+    for (const run of runs) {
+      if (!run.length) continue;
+      ctx.beginPath();
+      run.forEach(([px, py], i) => (i ? ctx.lineTo(px, py) : ctx.moveTo(px, py)));
+      ctx.strokeStyle = s.color || ink;
+      ctx.lineWidth = s.width || 2;
+      ctx.setLineDash(s.dash || []);
+      ctx.stroke();
+      if (!s.fill) continue;
+      ctx.lineTo(run[run.length - 1][0], base); ctx.lineTo(run[0][0], base); ctx.closePath();
+      ctx.fillStyle = s.color || ink; ctx.globalAlpha = 0.1; ctx.fill(); ctx.globalAlpha = 1;
     }
-    ctx.strokeStyle = s.color || ink;
-    ctx.lineWidth = s.width || 1.6;
-    ctx.setLineDash(s.dash || []);
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    let pen = false;
-    for (const p of pts) {
-      if (!p) { pen = false; continue; }
-      if (pen) ctx.lineTo(p[0], p[1]); else { ctx.moveTo(p[0], p[1]); pen = true; }
-    }
-    ctx.stroke();
     ctx.setLineDash([]);
   }
   ctx.restore();
 
-  // vertical lines (their labels reserve space so marker labels move clear)
-  const placed = [];
+  // ── reference lines, then points with their names clear of one another ──
+  const taken = [];                                // { x, y, w } of the labels so far
+  const upright = (x, color, dash) => {
+    const p = Math.round(x) + 0.5;
+    ctx.strokeStyle = color; ctx.lineWidth = 1.5; ctx.setLineDash(dash);
+    ctx.beginPath(); ctx.moveTo(p, plot.y); ctx.lineTo(p, foot); ctx.stroke();
+    ctx.setLineDash([]);
+  };
   for (const v of spec.vlines || []) {
     if (!(v.x >= Math.min(X.min, X.max) && v.x <= Math.max(X.min, X.max))) continue;
-    const p = Math.round(sx(v.x)) + 0.5;
-    ctx.strokeStyle = v.color || ink2;
-    ctx.lineWidth = v.width || 1;
-    ctx.setLineDash(v.dash || []);
-    ctx.beginPath(); ctx.moveTo(p, plot.y); ctx.lineTo(p, plot.y + plot.h); ctx.stroke();
-    ctx.setLineDash([]);
-    if (v.label) {
-      ctx.fillStyle = v.color || ink2;
-      const tw = measure(ctx, v.label);
-      const leftSide = p > plot.x + plot.w - tw - 8;
-      ctx.textAlign = leftSide ? 'right' : 'left';
-      const tx = p + (leftSide ? -4 : 4);
-      ctx.fillText(v.label, tx, plot.y + 9);
-      placed.push({ x: leftSide ? tx - tw / 2 : tx + tw / 2, y: plot.y + 9, w: tw });
-    }
+    const p = sx(v.x);
+    upright(p, ink2, [4, 4]);
+    if (!v.label) continue;
+    const tw = measure(ctx, v.label), x = p + tw + 10 > right ? p - 6 - tw / 2 : p + 6 + tw / 2;
+    ctx.fillStyle = ink2;
+    ctx.fillText(v.label, x, plot.y + 8);
+    taken.push({ x, y: plot.y + 8, w: tw });
   }
-
-  // markers with labels that avoid each other and the line labels
   for (const m of spec.markers || []) {
-    const sY = (m.axis || 'y') === 'y2' && sy2 ? sy2 : sy;
-    if (!Number.isFinite(m.x) || !Number.isFinite(m.y)) continue;
-    const px = sx(m.x), py = sY(m.y);
-    if (px < plot.x - 1 || px > plot.x + plot.w + 1 || py < plot.y - 1 || py > plot.y + plot.h + 1) continue;
-    ctx.fillStyle = m.color || ink;
-    ctx.strokeStyle = m.color || ink;
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    if (m.shape === 'diamond') { ctx.moveTo(px, py - 5); ctx.lineTo(px + 5, py); ctx.lineTo(px, py + 5); ctx.lineTo(px - 5, py); ctx.closePath(); ctx.fill(); }
-    else if (m.shape === 'ring') { ctx.arc(px, py, 4.5, 0, Math.PI * 2); ctx.fillStyle = surface; ctx.fill(); ctx.stroke(); }
-    else { ctx.arc(px, py, 4, 0, Math.PI * 2); ctx.fill(); }
-    if (m.label) {
-      const tw = measure(ctx, m.label);
-      let ly = m.place === 'below' ? py + 13 : py - 12;
-      let lx = Math.min(plot.x + plot.w - tw / 2 - 2, Math.max(plot.x + tw / 2 + 2, px));
-      for (let k = 0; k < 4; k++) {
-        const hit = placed.find((r) => Math.abs(r.x - lx) < (r.w + tw) / 2 + 4 && Math.abs(r.y - ly) < 12);
-        if (!hit) break;
-        ly += m.place === 'below' ? 12 : -12;
-      }
-      ly = Math.min(plot.y + plot.h - 7, Math.max(plot.y + 7, ly));
-      placed.push({ x: lx, y: ly, w: tw });
-      ctx.fillStyle = surface;
-      ctx.globalAlpha = 0.85;
-      ctx.fillRect(lx - tw / 2 - 2, ly - 7, tw + 4, 14);
-      ctx.globalAlpha = 1;
-      ctx.fillStyle = m.color || ink;
-      ctx.textAlign = 'center';
-      ctx.fillText(m.label, lx, ly);
-    }
+    if (!usable(m.x, X) || !usable(m.y, Y)) continue;
+    const px = sx(m.x), py = sy(m.y);
+    if (px < plot.x - 1 || px > right + 1 || py < plot.y - 1 || py > foot + 1) continue;
+    ctx.beginPath(); ctx.arc(px, py, 5, 0, Math.PI * 2);
+    ctx.fillStyle = m.color || ink; ctx.fill();
+    ctx.lineWidth = 2; ctx.strokeStyle = surface; ctx.stroke();
+    if (!m.label) continue;
+    const tw = measure(ctx, m.label), dir = m.place === 'below' ? 1 : -1;
+    const x = clampTo(px, tw, plot.x, right);
+    let y = py + 16 * dir;
+    for (let k = 0; k < 4 && taken.some((r) => Math.abs(r.x - x) < (r.w + tw) / 2 + 6 && Math.abs(r.y - y) < 14); k++) y += 14 * dir;
+    y = Math.min(foot - 8, Math.max(plot.y + 8, y));
+    taken.push({ x, y, w: tw });
+    ctx.fillStyle = surface; ctx.globalAlpha = 0.85;
+    ctx.fillRect(x - tw / 2 - 3, y - 8, tw + 6, 16);
+    ctx.globalAlpha = 1; ctx.fillStyle = ink;
+    ctx.fillText(m.label, x, y);
   }
-
-  // crosshair
   if (Number.isFinite(spec.hoverX)) {
-    const p = Math.round(sx(spec.hoverX)) + 0.5;
-    if (p >= plot.x && p <= plot.x + plot.w) {
-      ctx.strokeStyle = ink3; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
-      ctx.beginPath(); ctx.moveTo(p, plot.y); ctx.lineTo(p, plot.y + plot.h); ctx.stroke();
-      ctx.setLineDash([]);
-    }
+    const p = sx(spec.hoverX);
+    if (p >= plot.x && p <= right) upright(p, axis, []);
   }
 
-  // legend
   ctx.textAlign = 'left';
-  legendRows.forEach((row, r) => {
+  legend.forEach((row, r) => {
     let x = plot.x;
-    const y = 8 + r * 14;
+    const y = 8 + r * ROW;
     for (const s of row) {
-      const tw = measure(ctx, s.label);
-      ctx.strokeStyle = s.color || ink; ctx.lineWidth = s.width || 1.6; ctx.setLineDash(s.dash || []);
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 16, y); ctx.stroke(); ctx.setLineDash([]);
-      ctx.fillStyle = ink2; ctx.fillText(s.label, x + 20, y);
-      x += 20 + tw + 14;
+      ctx.strokeStyle = s.color || ink; ctx.lineWidth = s.width || 2; ctx.setLineDash(s.dash || []);
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 20, y); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = ink2; ctx.fillText(s.label, x + 26, y);
+      x += 26 + measure(ctx, s.label) + 16;
     }
   });
   ctx.restore();
-  return { plot, sx, sy, sy2, hasY2: Boolean(Y2), invertX: (px) => sx.invert(px) };
+  return { plot, sx, sy, invertX: (px) => sx.invert(px) };
+}
+
+/** Centre of a label `width` px wide near x that stays between lo and hi. */
+function clampTo(x, width, lo, hi) {
+  return Math.min(hi - width / 2, Math.max(lo + width / 2, x));
 }

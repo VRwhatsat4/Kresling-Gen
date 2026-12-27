@@ -1,4 +1,5 @@
-// 3-D view of the folded tube (mounted into #pane-3d).
+// 3-D view of the folded tube (mounted into #pane-3d): the tube, one slider that folds it,
+// a play button and a small menu for the rest.
 //
 //   mountView3d(container, app) -> { update(change), resize(), setActive(active) }
 //   tubeViewMesh(design, compress, mode, phiOfH) -> flat-array mesh of one pose:
@@ -17,11 +18,11 @@
 // end planes, see paintOrder; their many small flats overlap by a hairline so no seams
 // show, and only the uprights on their silhouette are drawn) and flat-shaded
 // with Lambert ambient + key light (the light is fixed to the camera, so
-// orbiting reads like a turntable). Outside faces take the paper tone of
-// --sheet; faces seen from inside are darker. Each crease is stroked right after
-// the nearer of its faces is filled, so paper in front hides it; its alpha fades
-// with depth. Meshes are rebuilt only when the design, compress, fold mode or
-// twist path change; projections only when the camera, viewport, mesh or theme
+// orbiting reads like a turntable). The tube is the printed sheet: white paper with
+// the print colours in both themes, darker where it is seen from inside. Each crease
+// is stroked right after the nearer of its faces is filled, so paper in front hides
+// it; its alpha fades with depth. Meshes are rebuilt only when the design, compress,
+// fold mode or twist path change; projections only when the camera, viewport or mesh
 // change.
 //
 // In-between poses use the relaxed twist phiAtHeightFn(design) from
@@ -29,7 +30,8 @@
 // or when it is unavailable, the twist is interpolated linearly (foldStates).
 
 import { el, fmt, clamp, debounce, fitCanvas } from '../app/util.js';
-import { cssVar, onThemeChange, PRINT } from '../ui/theme.js';
+import { PRINT } from '../ui/theme.js';
+import { popover } from '../ui/popover.js';
 import { buildTube, foldStates, ringHeights, ringStarts } from '../core/tube.js';
 import * as analysis from '../physics/analysis.js';
 import { OrbitCamera, bindOrbitControls, keyLight, parseColor, rgbCss, DEG } from './camera.js';
@@ -48,19 +50,11 @@ const NO_DASH = [];
 const LINE_WIDTH = [1.25, 1.25, 1.6, 1.1, 1.1];   // px, by edgeKind
 const EDGE_KIND = { mountain: 0, valley: 1, cut: 2, lip: 3, facet: 4 };
 const HIDDEN = 0xffff;               // edgeStyle of a line that is not drawn
-const RAIL_AT = 1.5;                 // height rail distance from the axis, in R
-const FRAME_R = 1.65;                // horizontal radius framed by the camera, in R
-const GROUND = [1.55, 1.3, 1.08];    // soft ground ellipse: ring radii in R
-const GROUND_SEG = 48;
-const FOLD_MODES = [['uniform', 'Uniform'], ['sequential', 'One floor at a time']];
 
-const svg = (body) => `<svg class="v3d-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${body}</svg>`;
-const ICON_PLAY = svg('<path d="M5 3.2v9.6L12.6 8z" fill="currentColor"/>');
-const ICON_PAUSE = svg('<path d="M4.4 3h2.6v10H4.4zM9 3h2.6v10H9z" fill="currentColor"/>');
-const ICON_RESET = svg('<path d="M3.4 8.6A4.7 4.7 0 1 0 5.2 4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-  + '<path d="M4.9 1.8v2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>');
-const ICON_SPIN = svg('<path d="M13.2 7.2A5.3 5.3 0 1 0 12 11.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-  + '<path d="M13.6 3.9v3.6H10" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>');
+const svg = (body) => `<svg viewBox="0 0 16 16" aria-hidden="true" focusable="false">${body}</svg>`;
+const ICON_PLAY = svg('<path d="M5 3v10l8-5z" fill="currentColor"/>');
+const ICON_PAUSE = svg('<path d="M4 3h3v10H4zM9 3h3v10H9z" fill="currentColor"/>');
+const ICON_MORE = svg('<g fill="currentColor"><circle cx="3" cy="8" r="1.4"/><circle cx="8" cy="8" r="1.4"/><circle cx="13" cy="8" r="1.4"/></g>');
 
 /** Flat-array mesh of the tube at fold progress `compress` (0 deployed .. 1 folded). */
 export function tubeViewMesh(design, compress = 0, mode = 'uniform', phiOfH = null) {
@@ -182,70 +176,47 @@ function reducedMotion() {
   try { return typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches; } catch { return false; }
 }
 
-const UNIT_CIRCLE = Array.from({ length: GROUND_SEG }, (_, i) => [Math.cos((i / GROUND_SEG) * 2 * Math.PI), Math.sin((i / GROUND_SEG) * 2 * Math.PI)]);
+/** Fill of a face by its shade, outside and inside, and of a crease by its kind and depth. */
+function paperColors() {
+  const paper = parseColor(PRINT.paper), outside = [], inside = [], edgeCss = [];
+  for (let i = 0; i < SHADES; i++) {
+    const k = AMBIENT + (1 - AMBIENT) * (i / (SHADES - 1));
+    outside.push(rgbCss(paper, k));
+    inside.push(rgbCss(paper, INSIDE * k));
+  }
+  for (const css of [PRINT.mountain, PRINT.valley, PRINT.cut, PRINT.cut]) {
+    for (let l = 1; l <= ALPHA_LEVELS; l++) edgeCss.push(rgbCss(parseColor(css), 1, l / ALPHA_LEVELS));
+  }
+  return { outside, inside, edgeCss };
+}
 
 export function mountView3d(container, app) {
   const store = app.store;
 
   // ── DOM ──
-  const slider = el('input', {
-    type: 'range', min: 0, max: 100, step: 1, value: 0, class: 'v3d-range',
-    'aria-label': 'Compression: 0% deployed, 100% folded',
-  });
-  const sliderOut = el('output', { class: 'num v3d-range-val', 'aria-hidden': 'true' }, '0%');
-  const readH = el('span', { class: 'num v3d-read-v' }, '–');
-  const readRot = el('span', { class: 'num v3d-read-v' }, '–');
-  const playBtn = el('button', { type: 'button', class: 'btn btn-sm v3d-play', 'aria-pressed': 'false' });
-  const modeBtns = FOLD_MODES.map(([mode, label]) => el('button', {
-    type: 'button', 'aria-pressed': 'false', 'data-mode': mode,
-    onclick: () => { store.setView({ foldMode: mode }); syncControls(); schedule(); },
-  }, label));
-  const spinBtn = el('button', {
-    type: 'button', class: 'icon-btn btn-sm v3d-spin', 'aria-pressed': 'false', 'aria-label': 'Auto-rotate',
-    title: 'Auto-rotate the view', html: ICON_SPIN,
-    onclick: () => { store.setView({ autoRotate: !store.view.autoRotate }); syncSpin(); syncControls(); },
-  });
-  const resetBtn = el('button', {
-    type: 'button', class: 'icon-btn btn-sm v3d-reset', 'aria-label': 'Reset view', title: 'Reset view (double-click the view)',
-    html: ICON_RESET, onclick: () => { cam.reset(); schedule(); },
-  });
-  const readHBox = el('span', { class: 'v3d-read', title: 'Total height of the tube in this pose' },
-    el('span', { class: 'v3d-read-k' }, 'Height'), readH);
-  const head = el('div', { class: 'v3d-head' },
-    el('div', { class: 'v3d-titlebar' },
-      el('h2', { class: 'v3d-title' }, 'Folded tube'),
-      el('div', { class: 'v3d-readouts' },
-        readHBox,
-        el('span', { class: 'v3d-read', title: 'Rotation of the top ring relative to the bottom ring' },
-          el('span', { class: 'v3d-read-k' }, 'End rotation'), readRot))),
-    el('div', { class: 'v3d-toolbar' },
-      playBtn,
-      el('div', { class: 'v3d-slider' }, el('span', { class: 'v3d-read-k', 'aria-hidden': 'true' }, 'Fold'), slider, sliderOut),
-      el('div', { class: 'seg v3d-seg', role: 'group', 'aria-label': 'Fold sequence' }, modeBtns),
-      el('div', { class: 'v3d-viewctl' }, spinBtn, resetBtn)));
-
   const canvas = el('canvas', {
     class: 'v3d-canvas', tabindex: 0, role: 'img',
-    'aria-label': 'Folded tube in 3-D. Drag or use the arrow keys to orbit, scroll or press + and - to zoom, double-click or press 0 to reset.',
+    'aria-label': 'Folded tube in 3-D. Drag or use the arrow keys to turn it, scroll or press + and - to zoom, double-click or press 0 to reset.',
   });
-  const statusText = el('span', {});
-  const status = el('span', { class: 'chip v3d-status' }, el('span', { class: 'dot', 'aria-hidden': 'true' }), statusText);
-  const hDep = el('dd', { class: 'num' }), hCur = el('dd', { class: 'num' }), hFol = el('dd', { class: 'num' });
-  // end rings: one row when both are the same, else a row each
-  const ringsK = el('dt', { hidden: true }, 'End rings'), ringsV = el('dd', { class: 'num', hidden: true });
-  const ringBK = el('dt', { hidden: true }, 'Bottom ring'), ringBV = el('dd', { class: 'num', hidden: true });
-  const ringTK = el('dt', { hidden: true }, 'Top ring'), ringTV = el('dd', { class: 'num', hidden: true });
-  const note = el('p', { class: 'v3d-note', hidden: true });
-  const overlay = el('div', { class: 'v3d-overlay' }, status,
-    el('dl', { class: 'v3d-heights' }, el('dt', {}, 'Deployed'), hDep, el('dt', {}, 'Current'), hCur, el('dt', {}, 'Folded'), hFol, ringsK, ringsV, ringBK, ringBV, ringTK, ringTV),
-    note);
-  const hint = el('p', { class: 'v3d-hint', 'aria-hidden': 'true' }, 'Drag to orbit · Shift-drag to pan · Scroll to zoom · Double-click to reset');
-  const emptyText = el('span', {});
-  const empty = el('div', { class: 'empty-state bad v3d-empty', role: 'status', hidden: true },
-    el('strong', { class: 'title' }, 'No tube to show'), emptyText);
-  const stage = el('div', { class: 'v3d-stage' }, canvas, overlay, hint, empty);
-  const root = el('div', { class: 'v3d v3d-tube' }, head, stage);
-  container.append(root);
+  const floors = el('input', { type: 'checkbox', onchange: () => store.setView({ foldMode: floors.checked ? 'sequential' : 'uniform' }) });
+  const turn = el('input', { type: 'checkbox', onchange: () => store.setView({ autoRotate: turn.checked }) });
+  const reset = el('button', { type: 'button', class: 'pop-item', text: 'Reset view', onclick: () => { cam.reset(); more.close({ focus: true }); schedule(); } });
+  const moreBtn = el('button', { type: 'button', class: 'icon-btn', 'aria-label': 'View options', title: 'View options', html: ICON_MORE });
+  const moreMenu = el('div', { class: 'popover', role: 'group', 'aria-label': 'View options' },
+    el('label', { class: 'pop-check' }, floors, 'Fold one floor at a time'),
+    el('label', { class: 'pop-check' }, turn, 'Turn slowly'),
+    reset);
+  const moreHost = el('div', { class: 'pop-host pop-end v3d-more' }, moreBtn, moreMenu);
+  const more = popover(moreHost, moreBtn, moreMenu, { items: 'input, button' });
+  const emptyText = el('p', {});
+  const empty = el('div', { class: 'empty-state v3d-empty', role: 'status', hidden: true }, el('strong', {}, 'No tube to show'), emptyText);
+
+  const slider = el('input', { type: 'range', min: 0, max: 100, step: 1, value: 0, 'aria-label': 'Fold the tube' });
+  const playBtn = el('button', { type: 'button', class: 'icon-btn v3d-play' });
+  const openEnd = el('span', {}), foldedEnd = el('span', {});
+  const fold = el('div', { class: 'v3d-fold' }, playBtn,
+    el('div', { class: 'v3d-slider' }, slider, el('div', { class: 'v3d-ends' }, openEnd, foldedEnd)));
+  container.append(el('div', { class: 'v3d on-mat' }, el('div', { class: 'v3d-stage' }, canvas, moreHost, empty), fold));
 
   // ── state ──
   const cam = new OrbitCamera({ yaw: -58 * DEG, pitch: 16 * DEG, fov: 28 * DEG, minPitch: -45 * DEG, maxPitch: 88 * DEG });
@@ -254,8 +225,8 @@ export function mountView3d(container, app) {
   let design = null;        // design the DOM and mesh belong to
   let mesh = null;
   let proj = null;
-  let colors = null;
   let lastAnimShown = null;
+  const colors = paperColors();
   const phi = { design: null, fn: null, asked: null };
   const anim = { on: false, t0: null, u0: 0 };
   const spin = { on: false, last: null, timer: 0 };
@@ -330,39 +301,31 @@ export function mountView3d(container, app) {
   const currentCompress = () => clamp(Number(store.view.compress) || 0, 0, 1);
 
   // ── controls ──
-  slider.addEventListener('input', () => {
-    store.setView({ compress: Number(slider.value) / 100, animating: false });
-    syncAnimation(); syncControls(); schedule();
-  });
+  slider.addEventListener('input', () => store.setView({ compress: Number(slider.value) / 100, animating: false }));
   playBtn.addEventListener('click', () => {
     const v = store.view;
     if (!store.design().valid) return;
     if (v.animating) store.setView({ animating: false });
     else if (reducedMotion()) store.setView({ compress: currentCompress() < 0.5 ? 1 : 0 });
     else store.setView({ animating: true });
-    syncAnimation(); syncControls(); schedule();
   });
 
   function syncControls() {
-    const v = store.view;
-    const valid = store.design().valid;
+    const v = store.view, d = store.design();
     const pct = Math.round(currentCompress() * 100);
     if (slider.value !== String(pct)) slider.value = String(pct);
     slider.style.setProperty('--pct', `${pct}%`);            // filled track (css/app.css)
     slider.setAttribute('aria-valuetext', `${pct}% folded`);
-    sliderOut.textContent = `${pct}%`;
-    const mode = v.foldMode === 'sequential' ? 'sequential' : 'uniform';
-    for (const b of modeBtns) b.setAttribute('aria-pressed', String(b.dataset.mode === mode));
+    floors.checked = v.foldMode === 'sequential';
+    turn.checked = !!v.autoRotate;
     const on = !!v.animating;
     if (on !== lastAnimShown) {
       lastAnimShown = on;
-      playBtn.innerHTML = `${on ? ICON_PAUSE : ICON_PLAY}<span>${on ? 'Pause' : 'Play'}</span>`;
-      playBtn.setAttribute('aria-pressed', String(on));
-      playBtn.setAttribute('aria-label', on ? 'Pause fold animation' : 'Play fold animation');
-      playBtn.title = reducedMotion() ? 'Reduced motion: jumps between deployed and folded' : '';
+      playBtn.innerHTML = on ? ICON_PAUSE : ICON_PLAY;
+      playBtn.setAttribute('aria-label', on ? 'Pause' : 'Play the folding');
+      playBtn.title = on ? 'Pause' : 'Play the folding';
     }
-    spinBtn.setAttribute('aria-pressed', String(!!v.autoRotate));
-    for (const c of [slider, playBtn, spinBtn, ...modeBtns]) c.disabled = !valid;
+    fold.hidden = moreHost.hidden = !d.valid;
   }
 
   // ── design-dependent DOM ──
@@ -372,44 +335,17 @@ export function mountView3d(container, app) {
     design = d;
     mesh = null;
     proj = null;
+    empty.hidden = d.valid;
     if (!d.valid) {
-      emptyText.textContent = d.errors[0] || 'This design has no valid tube shape.';
-      empty.hidden = false;
-      overlay.hidden = true;
-      hint.hidden = true;
-      readH.textContent = '–';
-      readRot.textContent = '–';
+      emptyText.textContent = d.errors[0] || 'This design has no tube shape.';
       if (store.view.animating) store.setView({ animating: false });
       return;
     }
-    empty.hidden = true;
-    overlay.hidden = false;
-    hint.hidden = false;
-    const L = d.lengths;
-    const e = endRingsOf(d), eSum = e.bottom + e.top;
+    const L = d.lengths, e = endRingsOf(d);
     // frame the whole tube with its rings: z from -bottom to deployed + top
-    cam.fit([0, 0, (L.deployed + e.top - e.bottom) / 2], Math.hypot(FRAME_R * d.R, (L.deployed + eSum) / 2));
-    statusText.textContent = d.status === 'bistable' ? 'Bistable' : 'Monostable';
-    status.className = `chip v3d-status ${d.status === 'bistable' ? 'ok' : 'warn'}`;
-    hDep.textContent = fmt(L.deployed, 1, 'mm');
-    hFol.textContent = L.folded === null ? 'none' : fmt(L.folded, 1, 'mm');
-    const same = e.bottom === e.top;
-    ringsK.hidden = ringsV.hidden = !(same && e.bottom > 0);
-    ringBK.hidden = ringBV.hidden = ringTK.hidden = ringTV.hidden = same;
-    ringsV.textContent = same && e.bottom > 0 ? `2 × ${fmt(e.bottom, 1, 'mm')}` : '';
-    ringBV.textContent = e.bottom > 0 ? fmt(e.bottom, 1, 'mm') : 'none';
-    ringTV.textContent = e.top > 0 ? fmt(e.top, 1, 'mm') : 'none';
-    readHBox.title = eSum
-      ? `Height of the folding part in this pose, between the end rings. With its end rings the tube is ${fmt(eSum, 1, 'mm')} taller.`
-      : 'Total height of the tube in this pose';
-    note.hidden = d.bistable;
-    note.textContent = d.bistable ? '' : 'One stable state: the compressed shape is strained (no second stable state).';
-  }
-
-  function syncLive() {
-    hCur.textContent = fmt(mesh.height, 1, 'mm');
-    readH.textContent = fmt(mesh.height, 1, 'mm');
-    readRot.textContent = `${fmt(mesh.endRotation / DEG, 1)}°`;
+    cam.fit([0, 0, (L.deployed + e.top - e.bottom) / 2], Math.hypot(d.R, (L.deployed + e.bottom + e.top) / 2), d.R);
+    openEnd.textContent = `Deployed ${fmt(L.deployed, 1, 'mm')}`;
+    foldedEnd.textContent = L.folded === null ? 'Pressed together' : `Folded ${fmt(L.folded, 1, 'mm')}`;
   }
 
   // ── relaxed twist path (debounced; heavy the first time for a design) ──
@@ -430,39 +366,12 @@ export function mountView3d(container, app) {
     mesh = tubeViewMesh(design, c, mode, fn);
     mesh.c = c; mesh.mode = mode; mesh.fn = fn;
     proj = null;
-    syncLive();
   }
 
-  function themeColors() {
-    if (colors) return colors;
-    const sheet = parseColor(cssVar('--sheet'), parseColor(PRINT.paper));
-    const outside = [], inside = [];
-    for (let i = 0; i < SHADES; i++) {
-      const k = AMBIENT + (1 - AMBIENT) * (i / (SHADES - 1));
-      outside.push(rgbCss(sheet, k));
-      inside.push(rgbCss(sheet, INSIDE * k));
-    }
-    const edgeCss = [];
-    const kinds = [[cssVar('--mountain'), PRINT.mountain], [cssVar('--valley'), PRINT.valley], [cssVar('--ink'), PRINT.cut], [cssVar('--ink'), PRINT.cut]];
-    for (const [tok, fb] of kinds) {
-      const rgb = parseColor(tok || fb, parseColor(fb));
-      for (let l = 1; l <= ALPHA_LEVELS; l++) edgeCss.push(rgbCss(rgb, 1, l / ALPHA_LEVELS));
-    }
-    colors = {
-      outside, inside, edgeCss,
-      ink: parseColor(cssVar('--ink') || PRINT.text, parseColor(PRINT.text)),
-      rail: cssVar('--ink-3') || PRINT.textMuted,
-      accent: cssVar('--accent') || PRINT.text,
-      font: cssVar('--font-mono') || 'monospace',
-    };
-    return colors;
-  }
-
-  // ── projection cache (per camera version, viewport, mesh and theme) ──
+  // ── projection cache (per camera version, viewport and mesh) ──
   function ensureProjection() {
-    const C = themeColors();
-    if (proj && proj.mesh === mesh && proj.cam === cam.version && proj.colors === C) return;
-    const m = mesh;
+    if (proj && proj.mesh === mesh && proj.cam === cam.version) return;
+    const m = mesh, C = colors;
     const F = cam.frame();
     const P = proj && proj.P.length === m.pos.length ? proj.P : new Float64Array(m.pos.length);
     cam.projectAll(m.pos, P);
@@ -500,32 +409,9 @@ export function mountView3d(container, app) {
       else edgeStyle[e] = Math.min(m.edgeKind[e], EDGE_KIND.lip) * ALPHA_LEVELS + level;
     }
 
-    // soft ground ellipse under the tube (only while the eye is above the ground plane)
-    let ground = null, groundCss = '';
-    const lift = (E[2] - m.zMin) / F.dist;
-    if (lift > 0.02) {
-      const pts = new Float64Array(3 * GROUND.length * GROUND_SEG);
-      let q = 0;
-      for (const r of GROUND) {
-        for (const [cx, sy] of UNIT_CIRCLE) { pts[q++] = r * design.R * cx; pts[q++] = r * design.R * sy; pts[q++] = m.zMin; }
-      }
-      ground = cam.projectAll(pts, pts);
-      groundCss = rgbCss(C.ink, 1, 0.055 * Math.min(1, lift / 0.3));
-    }
-
-    // height rail beside the tube, on the camera's right
-    const bx = F.right[0] * RAIL_AT * design.R, by = F.right[1] * RAIL_AT * design.R;
-    const at = (z) => cam.project([bx, by, z]);
-    const Ls = design.lengths;
-    const rail = {
-      bottom: at(0), dep: at(Ls.deployed), cur: at(m.height),
-      fol: Ls.folded === null ? null : at(Ls.folded),
-    };
-
     proj = {
-      mesh: m, cam: cam.version, colors: C, P, order, front, fill, edgeStyle,
+      mesh: m, cam: cam.version, P, order, front, fill, edgeStyle,
       cnt: proj && proj.cnt && proj.cnt.length === m.nE ? proj.cnt : new Uint8Array(m.nE),
-      ground, groundCss, rail,
     };
   }
 
@@ -539,23 +425,11 @@ export function mountView3d(container, app) {
     if (!design.valid) return;
     ensureMesh();
     ensureProjection();
-    draw(ctx, w);
+    draw(ctx);
   }
 
-  function draw(ctx, w) {
+  function draw(ctx) {
     const m = mesh, C = colors, { P, order, front, fill, edgeStyle, cnt } = proj;
-    if (proj.ground) {
-      ctx.fillStyle = proj.groundCss;
-      for (let r = 0; r < GROUND.length; r++) {
-        const o = 3 * r * GROUND_SEG;
-        ctx.beginPath();
-        ctx.moveTo(proj.ground[o], proj.ground[o + 1]);
-        for (let i = 1; i < GROUND_SEG; i++) ctx.lineTo(proj.ground[o + 3 * i], proj.ground[o + 3 * i + 1]);
-        ctx.closePath();
-        ctx.fill();
-      }
-    }
-
     ctx.lineJoin = 'round';
     ctx.lineCap = 'round';
     cnt.fill(0);
@@ -610,50 +484,10 @@ export function mountView3d(container, app) {
     flush();
     for (let e = 0; e < m.nE; e++) if (m.edgeNeed[e] === 0) stroke(e);
     ctx.setLineDash(NO_DASH);
-    drawRail(ctx, w);
-  }
-
-  function drawRail(ctx, w) {
-    const r = proj.rail, C = colors;
-    const len = Math.hypot(r.dep[0] - r.bottom[0], r.dep[1] - r.bottom[1]);
-    if (len < 28) return;                    // seen end-on from above: no room
-    ctx.save();
-    ctx.lineWidth = 1;
-    ctx.strokeStyle = C.rail;
-    ctx.fillStyle = C.rail;
-    ctx.globalAlpha = 0.9;
-    ctx.beginPath();
-    ctx.moveTo(r.bottom[0], r.bottom[1]);
-    ctx.lineTo(r.dep[0], r.dep[1]);
-    ctx.stroke();
-    const tick = (p) => { ctx.beginPath(); ctx.moveTo(p[0] - 4, p[1]); ctx.lineTo(p[0] + 4, p[1]); ctx.stroke(); };
-    tick(r.bottom);
-    tick(r.dep);
-    if (r.fol) tick(r.fol);
-    ctx.font = `10px ${C.font}`;
-    ctx.textBaseline = 'middle';
-    const label = (text, p) => {
-      const tw = ctx.measureText(text).width;
-      if (p[0] + 7 + tw <= w - 2) { ctx.textAlign = 'left'; ctx.fillText(text, p[0] + 7, p[1]); }
-      else { ctx.textAlign = 'right'; ctx.fillText(text, p[0] - 7, p[1]); }
-    };
-    label('deployed', r.dep);
-    if (r.fol && Math.abs(r.fol[1] - r.dep[1]) > 12) label('folded', r.fol);
-    ctx.globalAlpha = 1;
-    ctx.fillStyle = C.accent;                // current height: marker pointing at the rail
-    const [x, y] = r.cur;
-    ctx.beginPath();
-    ctx.moveTo(x - 2, y);
-    ctx.lineTo(x - 9, y - 4.5);
-    ctx.lineTo(x - 9, y + 4.5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
   }
 
   // ── wiring ──
-  onThemeChange(() => { colors = null; schedule(); });
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(stage);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(canvas);
   try {
     const mq = typeof matchMedia === 'function' ? matchMedia('(prefers-reduced-motion: reduce)') : null;
     if (mq && mq.addEventListener) mq.addEventListener('change', () => { syncAnimation(); syncSpin(); lastAnimShown = null; syncControls(); });
@@ -667,7 +501,6 @@ export function mountView3d(container, app) {
     update(change = {}) {
       const keys = Array.isArray(change.keys) ? change.keys : ['*'];
       const has = (k) => keys.includes('*') || keys.includes(k);
-      if (change.kind === 'theme') colors = null;
       if (change.kind === 'params') { syncAnimation(); syncSpin(); }
       if (change.kind === 'view') {
         if (has('animating')) syncAnimation();
