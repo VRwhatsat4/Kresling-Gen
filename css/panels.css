@@ -1,6 +1,10 @@
 /* Analysis view (js/ui/panels.js). */
 .an { display: flex; flex-direction: column; height: 100%; background: var(--surface); }
-.an-tabs { flex: none; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.an-tabs { flex: none; }
+/* a second row of tabs: marked by a fill, so it does not read as the first row again */
+.an-tabs { gap: 4px; padding: 8px 16px; border-bottom: 0; }
+.an-tabs .tab { height: 32px; padding: 0 12px; border-radius: var(--radius); }
+.an-tabs .tab[aria-selected="true"] { background: var(--surface-3); box-shadow: none; }
 .an-body { flex: 1 1 auto; padding: 16px 24px 24px; }
 .an-pane { display: grid; gap: 16px; max-width: 860px; margin: 0 auto; }
 .an-pane .kv + p { margin-top: 6px; }

@@ -4,7 +4,7 @@
 /* ── Colours and type ───────────────────────────────────────────────────── */
 :root {
   color-scheme: light;
-  --mat: #e4e4e4;            /* work surface behind the sheet, the tube and the plates */
+  --mat: #e4e4e4;            /* work surface behind the sheet and the plates */
   --mat-2: #d2d2d2;          /* a control on it */
   --mat-ink: #000000;
   --mat-ink-2: #4a4a4a;
@@ -292,16 +292,20 @@ kbd {
 #topbar { grid-area: top; position: relative; z-index: 20; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 #sidebar { grid-area: side; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 #center { grid-area: center; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
-#center-tabs { padding: 0 8px; background: var(--mat); }
-#pane-3d { grid-area: tube; }
-#checks { grid-area: checks; }
+#center-tabs { padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
+/* The tube belongs to the panel with its checks and sizes: same background, one line around it. */
+#pane-3d { grid-area: tube; --mat: var(--surface); --mat-2: var(--surface-3); }
+#checks { grid-area: checks; border-top: 1px solid var(--line); }
 #pane-states { grid-area: sizes; }
+#sidebar { border-right: 1px solid var(--line); }
+#pane-3d, #checks, #pane-states { border-left: 1px solid var(--line); }
 .pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 
 @media (max-width: 1179.98px) {
   #app { grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); grid-template-areas: "top top" "work work"; }
   #work { grid-area: work; display: flex; flex-direction: column; width: 340px; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  #work > * { flex: none; }
+  #work > * { flex: none; border-right: 0; border-left: 0; }
+  #work > #center { border-left: 1px solid var(--line); }
   #pane-3d { order: 1; position: sticky; top: 0; z-index: 10; height: min(44vh, 380px); height: min(44dvh, 380px); overflow: visible; }
   #checks { order: 2; }
   #sidebar { order: 3; overflow: visible; }

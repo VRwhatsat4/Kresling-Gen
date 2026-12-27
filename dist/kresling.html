@@ -15,7 +15,7 @@
 /* ── Colours and type ───────────────────────────────────────────────────── */
 :root {
   color-scheme: light;
-  --mat: #e4e4e4;            /* work surface behind the sheet, the tube and the plates */
+  --mat: #e4e4e4;            /* work surface behind the sheet and the plates */
   --mat-2: #d2d2d2;          /* a control on it */
   --mat-ink: #000000;
   --mat-ink-2: #4a4a4a;
@@ -303,16 +303,20 @@ kbd {
 #topbar { grid-area: top; position: relative; z-index: 20; display: flex; align-items: center; gap: 4px; padding: 0 12px; border-bottom: 1px solid var(--line); background: var(--surface); }
 #sidebar { grid-area: side; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
 #center { grid-area: center; display: grid; grid-template-rows: auto minmax(0, 1fr); grid-template-columns: minmax(0, 1fr); min-width: 0; min-height: 0; }
-#center-tabs { padding: 0 8px; background: var(--mat); }
-#pane-3d { grid-area: tube; }
-#checks { grid-area: checks; }
+#center-tabs { padding: 0 8px; border-bottom: 1px solid var(--line); background: var(--surface); }
+/* The tube belongs to the panel with its checks and sizes: same background, one line around it. */
+#pane-3d { grid-area: tube; --mat: var(--surface); --mat-2: var(--surface-3); }
+#checks { grid-area: checks; border-top: 1px solid var(--line); }
 #pane-states { grid-area: sizes; }
+#sidebar { border-right: 1px solid var(--line); }
+#pane-3d, #checks, #pane-states { border-left: 1px solid var(--line); }
 .pane { position: relative; min-width: 0; min-height: 0; overflow: hidden; }
 
 @media (max-width: 1179.98px) {
   #app { grid-template-columns: 340px minmax(0, 1fr); grid-template-rows: var(--bar) minmax(0, 1fr); grid-template-areas: "top top" "work work"; }
   #work { grid-area: work; display: flex; flex-direction: column; width: 340px; min-height: 0; overflow: hidden auto; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-  #work > * { flex: none; }
+  #work > * { flex: none; border-right: 0; border-left: 0; }
+  #work > #center { border-left: 1px solid var(--line); }
   #pane-3d { order: 1; position: sticky; top: 0; z-index: 10; height: min(44vh, 380px); height: min(44dvh, 380px); overflow: visible; }
   #checks { order: 2; }
   #sidebar { order: 3; overflow: visible; }
@@ -484,7 +488,11 @@ dialog#sources::backdrop { background: rgba(0, 0, 0, 0.5); }
 <style>
 /* Analysis view (js/ui/panels.js). */
 .an { display: flex; flex-direction: column; height: 100%; background: var(--surface); }
-.an-tabs { flex: none; padding: 0 10px; border-bottom: 1px solid var(--line); }
+.an-tabs { flex: none; }
+/* a second row of tabs: marked by a fill, so it does not read as the first row again */
+.an-tabs { gap: 4px; padding: 8px 16px; border-bottom: 0; }
+.an-tabs .tab { height: 32px; padding: 0 12px; border-radius: var(--radius); }
+.an-tabs .tab[aria-selected="true"] { background: var(--surface-3); box-shadow: none; }
 .an-body { flex: 1 1 auto; padding: 16px 24px 24px; }
 .an-pane { display: grid; gap: 16px; max-width: 860px; margin: 0 auto; }
 .an-pane .kv + p { margin-top: 6px; }
@@ -558,7 +566,7 @@ dialog#sources::backdrop { background: rgba(0, 0, 0, 0.5); }
     <aside id="sidebar" aria-label="Design"></aside>
 
     <main id="center">
-      <div id="center-tabs" class="tabs on-mat" role="tablist" aria-label="Views">
+      <div id="center-tabs" class="tabs" role="tablist" aria-label="Views">
         <button type="button" class="tab" role="tab" id="tab-pattern" data-tab="pattern" aria-controls="pane-pattern" aria-selected="true">Pattern</button>
         <button type="button" class="tab" role="tab" id="tab-mold" data-tab="mold" aria-controls="pane-mold" aria-selected="false" tabindex="-1">Press molds</button>
         <button type="button" class="tab" role="tab" id="tab-analysis" data-tab="analysis" aria-controls="pane-analysis" aria-selected="false" tabindex="-1">Analysis</button>
