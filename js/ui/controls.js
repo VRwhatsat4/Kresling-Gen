@@ -1,5 +1,5 @@
-// Sidebar: the design summary card (key numbers, errors, warnings, notes) and
-// one collapsible group of controls per GROUPS entry, generated from SCHEMA.
+// Sidebar: what is wrong with the design or worth knowing (errors, warnings, notes),
+// then one collapsible group of controls per GROUPS entry, generated from SCHEMA.
 //
 //   mountControls(container, app) -> { update(change), resize(), setActive(active) }
 //
@@ -9,15 +9,17 @@
 // store updates; a field being typed into is never overwritten.
 //
 // Pure helpers (tested in Node): formatParam(value, step), parseNumber(text),
-// stepDecimals(step), summaryRows(design), messagesOf(design), statusInfo(design).
+// stepDecimals(step), messagesOf(design), tidyWindow(window), modeSwitchNote(before, after).
 
-import { el, fmt, fmtSI, storage, clamp } from '../app/util.js';
+import { el, fmt, storage, clamp } from '../app/util.js';
 import { STORAGE_KEY } from '../app/store.js';
 import { SCHEMA, GROUPS } from '../core/params.js';
 import { foldedHeightWindow, bistableAngleWindow } from '../core/design.js';
+import { angleWindow, foldedHeightLimit } from '../core/kresling.js';
 
+const DEG = 180 / Math.PI;
 const GROUPS_KEY = `${STORAGE_KEY}:groups`;
-const DEFAULT_OPEN = { shape: true, floors: true, sheet: true, material: false, analysis: false, fab: false };
+const DEFAULT_OPEN = { tube: true, fold: true, sheet: false, material: false, analysis: false, fab: false };
 
 // ── pure helpers ───────────────────────────────────────────────────────────
 
@@ -49,38 +51,6 @@ export function parseNumber(text) {
   return Number(t);
 }
 
-const nz = (x) => (x !== null && x !== undefined && Math.abs(x) < 1e-9 ? 0 : x);
-function pair(a, b, digits, unit) {
-  const u = unit === '°' ? '°' : ` ${unit}`;
-  if (b === null || b === undefined) return `${fmt(nz(a), digits)}${u}`;
-  return `${fmt(nz(a), digits)} → ${fmt(nz(b), digits)}${u}`;
-}
-
-/** Rows of the design summary card: [{ key, label, value, title }]. Values are '–' for invalid designs. */
-export function summaryRows(design) {
-  const v = Boolean(design && design.valid);
-  const L = v ? design.lengths : null;
-  const T = v ? design.twist : null;
-  const I = v ? design.inner : null;
-  const dash = '–';
-  return [
-    { key: 'length', label: 'Length', title: 'Whole stack, deployed → folded',
-      value: v ? pair(L.deployed, L.folded, 1, 'mm') : dash },
-    { key: 'stroke', label: 'Stroke', title: 'Deployed minus folded length, and as a share of the deployed length',
-      value: v ? (L.stroke === null ? 'one stable state' : `${fmt(L.stroke, 1)} mm · ${fmt(100 * (1 - L.ratio), 0)} %`) : dash },
-    { key: 'rotation', label: 'End rotation', title: 'Rotation of the top end against the bottom end, deployed → folded',
-      value: v ? pair(T.endRotationDeployedDeg, T.endRotationFoldedDeg, 1, '°') : dash },
-    { key: 'opening', label: 'Clear opening', title: 'Diameter of the free passage along the axis, deployed → folded',
-      value: v ? pair(I.deployed, I.folded, 1, 'mm') : dash },
-    { key: 'angle', label: 'Crease angle', title: 'Angle between a polygon fold and the short diagonal, as printed',
-      value: v ? `${fmt(design.strip.angleDeg, 2)}°` : dash },
-    { key: 'tolerance', label: 'Folded height per 1°', title: 'How far the folded floor height moves if the printed crease angle is off by one degree',
-      value: v && design.tolerance ? `${fmt(design.tolerance.foldedPerDeg, 2)} mm` : dash },
-    { key: 'mass', label: 'Sheet mass', title: 'Mass of the folding body (without seam strips and end rings)',
-      value: v && design.sheet ? fmtSI(design.sheet.mass, 'g', 3) : dash },
-  ];
-}
-
 /** Errors, warnings and notes as one list: [{ kind: 'bad'|'warn'|'note', label, text }]. */
 export function messagesOf(design) {
   if (!design) return [];
@@ -91,25 +61,27 @@ export function messagesOf(design) {
   ];
 }
 
-const STATUS = {
-  bistable: { label: 'Bistable', kind: 'ok', desc: 'two stable states' },
-  monostable: { label: 'Monostable', kind: 'warn', desc: 'one stable state' },
-  invalid: { label: 'Invalid', kind: 'bad', desc: 'this design cannot be folded' },
-};
+/**
+ * Limits of an open range as text shows them: rounded inwards to as few decimals
+ * as leave room for a value between them. { lo, hi, mid, digits } or null.
+ */
+export function tidyWindow(w) {
+  if (!w) return null;
+  for (let digits = 1; digits <= 6; digits++) {
+    const k = 10 ** digits;
+    const lo = Math.ceil((w.lo + 1e-9) * k) / k, hi = Math.floor((w.hi - 1e-9) * k) / k;
+    if (hi - lo > 1.5 / k) return { lo, hi, mid: Math.round(((lo + hi) / 2) * k) / k, digits };
+  }
+  return null;
+}
 
-/** Status chip content: { status, label, kind ('ok'|'warn'|'bad'), title, aria }. */
-export function statusInfo(design) {
-  const status = design && STATUS[design.status] ? design.status : 'invalid';
-  const s = STATUS[status];
-  const lines = [
-    ...((design && design.errors) || []).map((t) => `Error: ${t}`),
-    ...((design && design.warnings) || []).map((t) => `Warning: ${t}`),
-  ];
-  return {
-    status, label: s.label, kind: s.kind,
-    title: [`${s.label}: ${s.desc}.`, ...lines].join('\n'),
-    aria: `Design status: ${s.label}, ${s.desc}.${lines.length ? ` ${lines.join(' ')}` : ''}`,
-  };
+/** What to tell the user when another design mode could not keep the tube; null when it did. */
+export function modeSwitchNote(before, after) {
+  if (!before.valid) return null;
+  const close = (key) => Math.abs(before.states[key].H - after.states[key].H) < 0.05;
+  if (after.valid && before.bistable === after.bistable && close('deployed') && (!before.bistable || close('folded'))) return null;
+  const why = before.bistable ? 'its shape is outside the limits of this mode' : 'it had one stable state, and this mode describes tubes with two';
+  return `The tube changed: ${why}. Undo brings it back.`;
 }
 
 // ── mount ──────────────────────────────────────────────────────────────────
@@ -121,21 +93,7 @@ export function mountControls(container, app) {
   const editing = new Set();        // keys whose text field holds uncommitted typing
   let msgSig = null;
 
-  // ── summary card ──
-  const kv = el('dl', { class: 'kv' });
-  const rowEls = new Map();
-  for (const r of summaryRows(store.design())) {
-    const dt = el('dt', { text: r.label, title: r.title });
-    const dd = el('dd', { text: r.value });
-    rowEls.set(r.key, dd);
-    kv.append(dt, dd);
-  }
-  const msgs = el('ul', { class: 'msgs', 'aria-label': 'Design messages' });
-  const summary = el('section', { class: 'sb-summary', 'aria-labelledby': 'sb-summary-title' },
-    el('div', { class: 'sb-summary-head' },
-      el('h2', { class: 'section-label', id: 'sb-summary-title', text: 'Design summary' }),
-      el('span', { class: 'muted', text: 'deployed → folded' })),
-    kv, msgs);
+  const msgs = el('ul', { class: 'msgs', role: 'list', 'aria-label': 'Design messages', hidden: true });
 
   // ── groups ──
   const openState = { ...DEFAULT_OPEN, ...(storage.get(GROUPS_KEY, null) || {}) };
@@ -161,9 +119,9 @@ export function mountControls(container, app) {
   // ── design-window hints ──
   const hintH1 = el('p', { class: 'hint', id: 'hint-H1' });
   const angleText = el('span', { id: 'hint-angle' });
-  const centreBtn = el('button', { type: 'button', class: 'btn btn-sm', text: 'Centre in bistable window' });
+  const centreBtn = el('button', { type: 'button', class: 'btn', text: 'Use the middle of the range' });
   const hintAngle = el('div', { class: 'hint' }, angleText, centreBtn);
-  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;
+  let winH1 = null, winH1Key = null, winAngle = null, winAngleKey = null;     // winAngle: see tidyWindow
   if (byKey.has('H1')) {
     const c = byKey.get('H1');
     c.root.append(hintH1);
@@ -176,10 +134,10 @@ export function mountControls(container, app) {
   }
   centreBtn.addEventListener('click', () => {
     if (!winAngle) return;
-    store.setParams({ angle: Math.round(winAngle.mid * 10) / 10 });
+    store.setParams({ angle: winAngle.mid });
   });
 
-  container.replaceChildren(summary, ...groupEls);
+  container.replaceChildren(msgs, ...groupEls);
   sync(true);
 
   // ── builders ──
@@ -215,8 +173,9 @@ export function mountControls(container, app) {
       'aria-describedby': [unitId, helpId].filter(Boolean).join(' ') || undefined,
     });
     const numBox = el('span', { class: 'num-box' }, box, s.unit ? el('span', { class: 'unit', id: unitId, text: s.unit }) : null);
-    const c = { s, type: 'range', slider, box, numBox };
-    c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key }, head(s, id), el('div', { class: 'ctl-body' }, slider, numBox));
+    const c = { s, type: 'range', slider, box, numBox, min: s.min, max: s.max };     // min, max: see setBounds
+    c.root = el('div', { class: 'ctl ctl-range', 'data-key': s.key },
+      el('div', { class: 'ctl-row' }, head(s, id), numBox), slider);
 
     slider.addEventListener('input', () => {
       const v = Number(slider.value);
@@ -248,9 +207,15 @@ export function mountControls(container, app) {
     const id = `ctl-${s.key}`;
     const sel = el('select', { id, 'aria-describedby': s.help ? `${id}-help` : undefined },
       ...s.options.map(([value, label]) => el('option', { value: String(value), text: label })));
-    sel.addEventListener('change', () => store.setParams({ [s.key]: sel.value }));
+    sel.addEventListener('change', () => {
+      const before = store.design();
+      store.setParams({ [s.key]: sel.value });
+      const note = s.key === 'designBy' ? modeSwitchNote(before, store.design()) : null;
+      if (note) app.toast(note, 'warn');
+    });
     const c = { s, type: 'select', sel };
-    c.root = el('div', { class: 'ctl ctl-inline ctl-select', 'data-key': s.key }, head(s, id), sel);
+    const wide = s.options.some(([, label]) => label.length > 16);     // too long to sit beside its label
+    c.root = el('div', { class: `ctl ctl-select ${wide ? 'ctl-wide' : 'ctl-inline'}`, 'data-key': s.key }, head(s, id), sel);
     return c;
   }
 
@@ -279,11 +244,11 @@ export function mountControls(container, app) {
       syncRange(c, store.params[s.key], true);
       return;
     }
-    if (raw < s.min || raw > s.max) {
+    if (raw < c.min || raw > c.max) {
       const unit = s.unit ? (s.unit === '°' ? '°' : ` ${s.unit}`) : '';
-      app.toast(`${s.label} is limited to ${formatParam(s.min, s.step)}–${formatParam(s.max, s.step)}${unit}.`, 'warn');
+      app.toast(`${s.label} is limited to ${formatParam(c.min, s.step)}–${formatParam(c.max, s.step)}${unit}.`, 'warn');
     }
-    store.setParams({ [s.key]: clamp(raw, s.min, s.max) });
+    store.setParams({ [s.key]: clamp(raw, c.min, c.max) });
     syncRange(c, store.params[s.key], true);
   }
 
@@ -293,15 +258,24 @@ export function mountControls(container, app) {
     const base = Number.isFinite(typed) ? typed : store.params[s.key];
     const d = stepDecimals(s.step);
     let v = Math.round((base + dir * s.step * mult) / s.step) * s.step;
-    v = clamp(Number(v.toFixed(d)), s.min, s.max);
+    v = clamp(Number(v.toFixed(d)), c.min, c.max);
     editing.delete(s.key);
     store.setParams({ [s.key]: v });
     syncRange(c, store.params[s.key], true);
   }
 
   // ── sync from the store ──
+  /** Narrow a range control to the values that work with the rest of the design. */
+  function setBounds(c, min, max) {
+    if (c.min === min && c.max === max) return;
+    c.min = min; c.max = max;
+    c.slider.min = min; c.slider.max = max;
+    c.box.setAttribute('aria-valuemin', min);
+    c.box.setAttribute('aria-valuemax', max);
+  }
+
   function setPct(c, v) {
-    const { min, max } = c.s;
+    const { min, max } = c;
     const pct = max > min ? clamp(((v - min) / (max - min)) * 100, 0, 100) : 0;
     c.slider.style.setProperty('--pct', `${pct.toFixed(2)}%`);
   }
@@ -329,26 +303,46 @@ export function mountControls(container, app) {
     else if (c.box.checked !== Boolean(v)) c.box.checked = Boolean(v);
   }
 
+  /** Crease angles that give two stable states with the rest of the design; by angle, the slider covers just those. */
+  function syncAngleWindow(p) {
+    if (p.designBy === 'heights') return;
+    const byAngle = p.designBy === 'angle', R = p.dia / 2;
+    const key = `${p.designBy}|${p.n}|${p.dia}|${byAngle ? p.H1 : p.hFlat}`;
+    if (key === winAngleKey) return;
+    winAngleKey = key;
+    const w = byAngle ? angleWindow(p.n, R, p.H1) : null;
+    winAngle = tidyWindow(w ? { lo: w.lo * DEG, hi: w.hi * DEG } : bistableAngleWindow(p.n, R, p.hFlat));
+    const c = byKey.get('angle');
+    if (byAngle) setBounds(c, winAngle.lo, winAngle.hi);
+    else setBounds(c, c.s.min, c.s.max);
+  }
+
   function syncHints(p) {
-    const R = p.dia / 2;
-    if (p.designBy === 'heights') {
+    const R = p.dia / 2, d = store.design();
+    const range = () => el('span', { class: 'num', text: `${fmt(winAngle.lo, winAngle.digits)}° to ${fmt(winAngle.hi, winAngle.digits)}°` });
+    if (p.designBy === 'angle') {
+      const top = foldedHeightLimit(p.n, R, p.angle / DEG), max = byKey.get('H1').s.max;
+      const ok = top !== null && p.H1 < top;
+      hintH1.className = ok ? 'hint' : 'hint bad';
+      hintH1.textContent = top === null ? 'No folded height works at this crease angle.'
+        : top > max ? '' : `${ok ? 'Up to' : 'Too high: keep it below'} ${fmt(top, 2)} mm at this angle.`;
+      hintAngle.className = d.valid ? 'hint' : 'hint bad';
+      angleText.replaceChildren(d.valid ? `Deployed floor height ${fmt(d.states.deployed.H, 2)} mm. Two stable states from ` : 'Two stable states only from ', range(), '.');
+      centreBtn.hidden = d.valid;
+      centreBtn.disabled = false;
+    } else if (p.designBy === 'heights') {
       const key = `${p.n}|${p.dia}|${p.H0}`;
       if (key !== winH1Key) { winH1Key = key; winH1 = foldedHeightWindow(p.n, R, p.H0); }
       const lo = winH1.min < 1e-3 ? 0 : winH1.min;
       const ok = p.H1 + 2e-6 >= winH1.min && p.H1 < p.H0;
       hintH1.className = ok ? 'hint' : 'hint bad';
-      hintH1.replaceChildren(
-        ok ? 'Both states exist for' : 'Outside the window: both states need',
-        ' ', el('span', { class: 'num', text: `${lo === 0 ? '0' : fmt(lo, 2)} ≤ H1 < ${fmt(p.H0, 2)} mm` }));
+      hintH1.textContent = `${ok ? 'Two stable states from' : 'Two stable states only from'} ${lo === 0 ? '0' : fmt(lo, 2)} to just below ${fmt(p.H0, 2)} mm.`;
     } else {
-      const key = `${p.n}|${p.dia}|${p.hFlat}`;
-      if (key !== winAngleKey) { winAngleKey = key; winAngle = bistableAngleWindow(p.n, R, p.hFlat); }
+      centreBtn.hidden = false;
       if (winAngle) {
-        const inside = p.angle >= winAngle.lo - 1e-9 && p.angle <= winAngle.hi + 1e-9;
-        hintAngle.className = inside ? 'hint' : 'hint bad';
-        angleText.replaceChildren(inside ? 'Bistable for' : 'Bistable only for', ' ',
-          el('span', { class: 'num', text: `${fmt(winAngle.lo, 1)}° – ${fmt(winAngle.hi, 1)}°` }));
-        centreBtn.disabled = Math.abs(p.angle - Math.round(winAngle.mid * 10) / 10) < 1e-9;
+        hintAngle.className = d.bistable ? 'hint' : 'hint bad';
+        angleText.replaceChildren(d.bistable ? 'Two stable states from ' : 'Two stable states only from ', range(), '.');
+        centreBtn.disabled = Math.abs(p.angle - winAngle.mid) < 1e-9;
       } else {
         hintAngle.className = 'hint bad';
         angleText.textContent = 'No crease angle gives two stable states at this strip height and diameter.';
@@ -357,27 +351,22 @@ export function mountControls(container, app) {
     }
   }
 
-  function syncSummary() {
-    const d = store.design();
-    for (const r of summaryRows(d)) {
-      const dd = rowEls.get(r.key);
-      if (dd && dd.textContent !== r.value) dd.textContent = r.value;
-    }
-    const list = messagesOf(d);
+  function syncMessages() {
+    const list = messagesOf(store.design());
     const sig = list.map((m) => `${m.kind}:${m.text}`).join('\n');
     if (sig === msgSig) return;
     msgSig = sig;
     msgs.replaceChildren(...list.map((m) => el('li', { class: `msg ${m.kind}` },
-      el('span', { class: `badge ${m.kind === 'note' ? '' : m.kind}`.trim(), text: m.label }),
-      el('span', { text: m.text }))));
+      m.kind === 'note' ? null : el('strong', { text: `${m.label}: ` }), m.text)));
     msgs.hidden = list.length === 0;
   }
 
   function sync() {
     const p = store.params;
+    syncAngleWindow(p);                 // before the values: it sets the angle slider's ends
     for (const c of controls) syncControl(c, p);
     syncHints(p);
-    syncSummary();
+    syncMessages();
   }
 
   return {

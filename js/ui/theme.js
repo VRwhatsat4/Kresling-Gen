@@ -46,6 +46,8 @@ function fire() { cache.clear(); for (const fn of listeners) fn(); }
 if (typeof window !== 'undefined' && window.matchMedia) {
   const mq = window.matchMedia('(prefers-color-scheme: dark)');
   if (mq.addEventListener) mq.addEventListener('change', fire);
+  // charts drawn before the web fonts arrived are drawn again with them
+  if (document.fonts && document.fonts.addEventListener) document.fonts.addEventListener('loadingdone', fire);
   new MutationObserver(fire).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'class', 'style'] });
 }
 
@@ -55,8 +57,10 @@ if (typeof window !== 'undefined' && window.matchMedia) {
 export const THEME_KEY = 'kresling-studio:v1:theme';
 export const THEME_PREFS = ['auto', 'light', 'dark'];
 
+let unsaved = null;            // the choice when the browser blocks storage: lasts for this visit
+
 export function themePref() {
-  const v = storage.get(THEME_KEY, 'auto');
+  const v = unsaved || storage.get(THEME_KEY, 'auto');
   return THEME_PREFS.includes(v) ? v : 'auto';
 }
 
@@ -65,7 +69,7 @@ export function setThemePref(pref) {
   const p = THEME_PREFS.includes(pref) ? pref : 'auto';
   if (p === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', p);
-  storage.set(THEME_KEY, p);   // false in private mode: the choice then lasts for this visit
+  unsaved = storage.set(THEME_KEY, p) ? null : p;
   return p;
 }
 

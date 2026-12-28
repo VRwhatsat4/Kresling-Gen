@@ -22,6 +22,11 @@ import { bucklingCheck } from '../js/physics/buckling.js';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const keys = process.argv.slice(2).length ? process.argv.slice(2) : ['default', ...Object.keys(PRESETS)];
+const unknown = keys.filter((k) => k !== 'default' && !(k in PRESETS));
+if (unknown.length) {
+  console.error(`samples: no preset called ${unknown.join(', ')}. Choose from: default, ${Object.keys(PRESETS).join(', ')}`);
+  process.exit(1);
+}
 const f = (x, d = 2) => (x === null || x === undefined || !Number.isFinite(x) ? '—' : x.toFixed(d));
 
 for (const key of keys) {

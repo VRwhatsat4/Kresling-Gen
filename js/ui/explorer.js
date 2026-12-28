@@ -16,15 +16,15 @@ const MAX_STEPS = 40;
 const METRICS = [
   ['score', 'Requirements met'],
   ['snapP', 'Snap force (N)'],
-  ['barrier', 'Barrier (mJ/floor)'],
+  ['barrier', 'Energy to fold one floor (mJ)'],
   ['ratio', 'Folded / deployed length'],
-  ['safety', 'Buckling safety factor'],
+  ['safety', 'Buckling load / snap force'],
 ];
 const REQS = [
-  ['bistable', 'Snaps between two stable states'],
-  ['buckling', 'Does not buckle before snapping'],
-  ['fits', 'Fits one page at the current scale'],
-  ['strain', 'Panel strain within the sheet limit'],
+  ['bistable', 'Snaps between two states'],
+  ['strain', 'Sheet survives the snap'],
+  ['fits', 'Prints on one page'],
+  ['buckling', 'Stays straight'],
 ];
 
 function axisDefault(axis, value) {
@@ -50,6 +50,44 @@ function values(axis, min, max, steps) {
   return out;
 }
 
+// A scan: { xs, ys, cells, xKey, yKey, base (the params it started from), req, stale, said }.
+// It keeps its own axes: the form may show others by the time a cell is computed or clicked.
+
+/** Params of cell i (rows of xs, one row per y). */
+export function scanCell(scan, i) {
+  const { xs, ys, xKey, yKey, base } = scan;
+  return { ...base, [xKey]: xs[i % xs.length], [yKey]: ys[Math.floor(i / xs.length)] };
+}
+
+/** True when the design or the requirements differ in something the scan did not vary. */
+export function scanStale(scan, params, req) {
+  const { base, xKey, yKey } = scan;
+  return Object.keys(base).some((k) => k !== xKey && k !== yKey && base[k] !== params[k])
+    || Object.keys(req).some((k) => req[k] !== scan.req[k]);
+}
+
+/**
+ * What loading a cell changes: the two scanned values, or the whole design when the
+ * shape is now given in another way ("Design by"), where those two alone mean something else.
+ */
+export function cellLoad(scan, params, xv, yv) {
+  const values = { [scan.xKey]: xv, [scan.yKey]: yv };
+  if (params.designBy === scan.base.designBy) return { replace: false, params: values };
+  return { replace: true, params: { ...scan.base, ...values } };
+}
+
+/** Number typed into a box; null when it is empty or no number. */
+export function boxNumber(text) {
+  const t = String(text).trim();
+  return t !== '' && Number.isFinite(Number(t)) ? Number(t) : null;
+}
+
+const STALE_TEXT = 'The design changed since this scan. Run it again to update.';
+const LISTED = 8;                                         // rows of the table under the plot
+const tick = (v) => tickFormat(Number(v.toPrecision(3)));
+const named = (a) => (a.unit ? `${a.label} (${a.unit})` : a.label);
+const withUnit = (v, a) => (a.unit ? `${v}${a.unit === '°' ? '' : ' '}${a.unit}` : String(v));
+
 export function mountExplorer(container, app) {
   const { store } = app;
   let active = false;
@@ -64,7 +102,8 @@ export function mountExplorer(container, app) {
     safety: Number.isFinite(saved.safety) ? saved.safety : null,
     metric: saved.metric || 'score',
   };
-  let result = null;        // { xs, ys, cells, xKey, yKey, stale, base }
+  let result = null;        // the scan on screen
+  const ran = {};           // ranges of the scans run in this visit
   let job = null;
   let hover = null;
 
@@ -73,50 +112,54 @@ export function mountExplorer(container, app) {
   const axisOf = (key) => EXPLORE_AXES.find((a) => a.key === key);
   function rangeOf(key) {
     const ax = axisOf(key);
-    if (!state.ranges[key]) state.ranges[key] = axisDefault(ax, store.params[key]);
-    return state.ranges[key];
+    // set by hand, else as last run, else around the current design
+    return state.ranges[key] || ran[key] || axisDefault(ax, store.params[key]);
   }
 
   // ── form ──
-  const summary = el('p', { class: 'ex-context muted' });
-  const axisBlock = (which) => {
-    const sel = el('select', { id: `ex-${which}-axis`, 'aria-label': `${which.toUpperCase()} axis parameter` });
-    const min = el('input', { type: 'number', id: `ex-${which}-min`, 'aria-label': 'From', step: 'any' });
-    const max = el('input', { type: 'number', id: `ex-${which}-max`, 'aria-label': 'To', step: 'any' });
-    const steps = el('input', { type: 'number', id: `ex-${which}-steps`, 'aria-label': 'Steps', min: '1', max: String(MAX_STEPS), step: '1' });
+  const axisBlock = (which, title) => {
+    const sel = el('select', { id: `ex-${which}-axis` });
+    const min = el('input', { type: 'number', id: `ex-${which}-min`, step: 'any' });
+    const max = el('input', { type: 'number', id: `ex-${which}-max`, step: 'any' });
+    const steps = el('input', { type: 'number', id: `ex-${which}-steps`, min: '1', max: String(MAX_STEPS), step: '1' });
     sel.addEventListener('change', () => { state[which] = sel.value; syncForm(); persist(); });
     const commit = () => {
-      const r = rangeOf(state[which]);
+      const r = { ...rangeOf(state[which]) };
       const ax = axisOf(state[which]);
-      const a = Number(min.value), b = Number(max.value), s = Number(steps.value);
-      if (Number.isFinite(a)) r.min = clamp(a, ax.min, ax.max);
-      if (Number.isFinite(b)) r.max = clamp(b, ax.min, ax.max);
-      if (Number.isFinite(s)) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      const a = boxNumber(min.value), b = boxNumber(max.value), s = boxNumber(steps.value);
+      if (a !== null) r.min = clamp(a, ax.min, ax.max);
+      if (b !== null) r.max = clamp(b, ax.min, ax.max);
+      if (s !== null) r.steps = clamp(Math.round(s), 1, MAX_STEPS);
+      state.ranges[state[which]] = r;
       syncForm(); persist();
     };
     for (const inp of [min, max, steps]) inp.addEventListener('change', commit);
     const box = el('fieldset', { class: 'ex-axis' },
-      el('legend', { class: 'section-label', text: `${which.toUpperCase()} axis` }), sel,
-      el('div', { class: 'ex-range' }, el('label', { for: min.id, class: 'muted', text: 'from' }), min,
-        el('label', { for: max.id, class: 'muted', text: 'to' }), max,
-        el('label', { for: steps.id, class: 'muted', text: 'steps' }), steps));
+      el('legend', {}, el('label', { for: sel.id, text: title })), sel,
+      el('div', { class: 'ex-range' }, el('label', { for: min.id, text: 'From' }), el('label', { for: max.id, text: 'To' }),
+        el('label', { for: steps.id, text: 'Steps' }), min, max, steps));
     return { box, sel, min, max, steps };
   };
-  const X = axisBlock('x'), Y = axisBlock('y');
+  const X = axisBlock('x', 'Horizontal axis'), Y = axisBlock('y', 'Vertical axis');
 
-  const reqBox = el('fieldset', { class: 'ex-reqs' }, el('legend', { class: 'section-label', text: 'Requirements' }));
+  const reqBox = el('fieldset', { class: 'ex-reqs' }, el('legend', { text: 'Requirements' }));
   const reqInputs = {};
   for (const [key, label] of REQS) {
     const cb = el('input', { type: 'checkbox', id: `ex-req-${key}` });
-    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); markStale(); });
+    cb.addEventListener('change', () => { state.req[key] = cb.checked; persist(); syncForm(); checkStale(); });
     reqInputs[key] = cb;
     reqBox.append(el('label', { class: 'ex-check', for: cb.id }, cb, label));
   }
-  const sfInput = el('input', { type: 'number', id: 'ex-safety', min: '1', max: '10', step: '0.1', 'aria-label': 'Required safety factor' });
-  sfInput.addEventListener('change', () => { const v = Number(sfInput.value); state.safety = Number.isFinite(v) ? clamp(v, 1, 10) : null; persist(); markStale(); });
-  reqBox.append(el('div', { class: 'ex-sf' }, el('label', { for: 'ex-safety', class: 'muted', text: 'Safety factor ×' }), sfInput));
+  const sfInput = el('input', { type: 'number', id: 'ex-safety', min: '1', max: '10', step: '0.1' });
+  sfInput.addEventListener('change', () => {
+    const v = boxNumber(sfInput.value);                  // emptied: the design's own factor
+    state.safety = v === null ? null : clamp(v, 1, 10);
+    persist(); syncForm(); checkStale();
+  });
+  const sfRow = el('div', { class: 'ex-sf' }, el('label', { for: 'ex-safety', text: 'Safety factor' }), sfInput);
+  reqBox.append(sfRow);
 
-  const metricSel = el('select', { id: 'ex-metric', 'aria-label': 'Colour cells by' }, ...METRICS.map(([v, t]) => el('option', { value: v, text: t })));
+  const metricSel = el('select', { id: 'ex-metric' }, ...METRICS.map(([v, t]) => el('option', { value: v, text: t })));
   metricSel.addEventListener('change', () => { state.metric = metricSel.value; persist(); draw(); renderList(); });
 
   const runBtn = el('button', { type: 'button', class: 'btn btn-primary', text: 'Run scan' });
@@ -126,28 +169,29 @@ export function mountExplorer(container, app) {
   runBtn.addEventListener('click', run);
   cancelBtn.addEventListener('click', () => { if (job) job.cancelled = true; });
 
-  const form = el('form', { class: 'ex-form' }, el('h2', { class: 'ex-title', text: 'Explore designs' }), summary,
+  const form = el('form', { class: 'ex-form' },
+    el('p', { class: 'muted', text: 'Tries many designs by varying two values. Everything else stays as it is now.' }),
     X.box, Y.box, reqBox,
-    el('div', { class: 'ex-colour' }, el('label', { for: 'ex-metric', class: 'section-label', text: 'Colour by' }), metricSel),
     el('div', { class: 'ex-run' }, runBtn, cancelBtn), progress, status);
   form.addEventListener('submit', (e) => { e.preventDefault(); run(); });
 
   // ── results ──
-  const canvas = el('canvas', { class: 'ex-canvas', role: 'img', 'aria-label': 'Explorer heatmap. Click a cell to load that design.', tabindex: '0' });
+  const canvas = el('canvas', { class: 'ex-canvas', role: 'img', 'aria-label': 'Map of the scanned designs. Click a cell to open that design; the best ones are in the table below.', tabindex: '0' });
   const tip = el('div', { class: 'ex-tip', hidden: true });
-  const empty = el('div', { class: 'empty-state ex-empty' }, el('strong', { text: 'Scan two parameters at once' }),
-    el('span', { class: 'muted', text: 'Pick the axes and requirements, then run the scan. Click any cell to load that design.' }));
+  const empty = el('div', { class: 'empty-state ex-empty' }, el('strong', { text: 'No scan yet' }),
+    el('p', { text: 'Run a scan, then click any cell to open that design.' }));
   const plot = el('div', { class: 'ex-plot' }, canvas, tip, empty);
   const legend = el('div', { class: 'ex-legend' });
-  const listHead = el('div', { class: 'ex-list-head' }, el('h3', { class: 'section-label', text: 'Designs that meet every requirement' }));
-  const sortSel = el('select', { 'aria-label': 'Sort candidates' },
+  const sortSel = el('select', { id: 'ex-sort' },
     el('option', { value: 'snapP', text: 'Lowest snap force' }),
     el('option', { value: 'stroke', text: 'Longest stroke' }),
     el('option', { value: 'safety', text: 'Highest safety factor' }));
   sortSel.addEventListener('change', renderList);
-  listHead.append(sortSel);
-  const list = el('ol', { class: 'ex-list' });
-  const results = el('div', { class: 'ex-results' }, plot, legend, listHead, list);
+  const list = el('div', { class: 'ex-list' });
+  const listHead = el('div', { class: 'ex-list-head' }, el('h3', { text: 'Best designs' }), el('label', { for: 'ex-sort', text: 'First' }), sortSel);
+  const colour = el('div', { class: 'ex-colour' }, el('label', { for: 'ex-metric', text: 'Color by' }), metricSel);
+  const found = el('div', { class: 'ex-found', hidden: true }, listHead, list);
+  const results = el('div', { class: 'ex-results' }, colour, plot, legend, found);
   container.append(el('div', { class: 'ex-layout scroll' }, form, results));
 
   function syncForm() {
@@ -156,7 +200,7 @@ export function mountExplorer(container, app) {
     if (!axes.some((a) => a.key === state.y) || state.y === state.x) state.y = axes.find((a) => a.key !== state.x).key;
     for (const [blk, which] of [[X, 'x'], [Y, 'y']]) {
       const other = which === 'x' ? state.y : state.x;
-      blk.sel.replaceChildren(...axes.filter((a) => a.key !== other).map((a) => el('option', { value: a.key, text: a.unit ? `${a.label} (${a.unit})` : a.label })));
+      blk.sel.replaceChildren(...axes.filter((a) => a.key !== other).map((a) => el('option', { value: a.key, text: named(a) })));
       blk.sel.value = state[which];
       const r = rangeOf(state[which]);
       const ax = axisOf(state[which]);
@@ -165,14 +209,16 @@ export function mountExplorer(container, app) {
     }
     for (const [key] of REQS) reqInputs[key].checked = Boolean(state.req[key]);
     sfInput.value = state.safety ?? store.params.safety;
-    sfInput.disabled = !state.req.buckling;
+    sfRow.hidden = !state.req.buckling;
     metricSel.value = state.metric;
-    const p = store.params;
-    summary.textContent = `Everything else comes from the current design: n = ${p.n}, Ø ${p.dia} mm, ${p.floors * p.stack} floors, ${p.thick} µm ${p.material === 'custom' ? 'custom sheet' : 'sheet'}.`;
   }
 
-  function markStale() {
-    if (result && !result.stale) { result.stale = true; status.textContent = 'The design changed since this scan. Run it again to update.'; draw(); }
+  const reqNow = () => ({ ...state.req, safety: state.safety ?? store.params.safety });
+  function checkStale() {
+    if (!result) return;
+    result.stale = scanStale(result, store.params, reqNow());
+    if (!job) status.textContent = result.stale ? STALE_TEXT : result.said;
+    draw();
   }
 
   function run() {
@@ -181,11 +227,15 @@ export function mountExplorer(container, app) {
     const rx = rangeOf(state.x), ry = rangeOf(state.y);
     const xs = values(xAx, Math.min(rx.min, rx.max), Math.max(rx.min, rx.max), rx.steps);
     const ys = values(yAx, Math.min(ry.min, ry.max), Math.max(ry.min, ry.max), ry.steps);
+    ran[state.x] = rx; ran[state.y] = ry;
     const base = { ...store.params };
-    const req = { ...state.req, safety: state.safety ?? base.safety };
+    const req = reqNow();
     const cells = new Array(xs.length * ys.length).fill(null);
-    result = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, base, req };
-    job = { i: 0, cancelled: false, t0: performance.now() };
+    const scan = { xs, ys, cells, xKey: state.x, yKey: state.y, stale: false, said: '', base, req };
+    result = scan;
+    hover = null; tip.hidden = true;
+    found.hidden = true;                                 // rows of the scan before belong to other axes
+    job = { i: 0, cancelled: false };
     runBtn.disabled = true; cancelBtn.hidden = false; progress.hidden = false;
     empty.hidden = true;
     const total = cells.length;
@@ -195,9 +245,8 @@ export function mountExplorer(container, app) {
       const until = performance.now() + 10;
       while (job.i < total && performance.now() < until) {
         const i = job.i++;
-        const xi = i % xs.length, yi = Math.floor(i / xs.length);
         try {
-          cells[i] = evaluateDesign({ ...base, [state.x]: xs[xi], [state.y]: ys[yi] }, req);
+          cells[i] = evaluateDesign(scanCell(scan, i), req);
         } catch (e) {
           cells[i] = { valid: false, status: 'invalid', reason: String(e && e.message ? e.message : e), meets: {}, score: 0, total: 0 };
         }
@@ -205,7 +254,7 @@ export function mountExplorer(container, app) {
       const pct = Math.round((100 * job.i) / total);
       progress.firstChild.style.width = `${pct}%`;
       progress.setAttribute('aria-valuenow', String(pct));
-      status.textContent = `${job.i} of ${total} designs · ${((performance.now() - job.t0) / 1000).toFixed(1)} s`;
+      status.textContent = `${job.i} of ${total} designs`;
       draw();
       if (job.i >= total) finish(null);
       else setTimeout(step, 0);
@@ -214,13 +263,13 @@ export function mountExplorer(container, app) {
   }
 
   function finish(msg) {
-    const secs = job ? ((performance.now() - job.t0) / 1000).toFixed(1) : '0';
     job = null;
     runBtn.disabled = false; cancelBtn.hidden = true; progress.hidden = true;
     const ok = result ? result.cells.filter((c) => c && c.valid && c.score === c.total && c.total > 0).length : 0;
-    status.textContent = msg || `${result.cells.length} designs in ${secs} s · ${ok} meet every requirement.`;
-    draw();
+    result.said = msg || `${ok} of ${result.cells.length} designs meet every requirement.`;
+    checkStale();
     renderList();
+    if (results.offsetTop > form.offsetTop) results.scrollIntoView({ block: 'start' });   // one column: the map is below the form
   }
 
   // ── drawing ──
@@ -233,7 +282,7 @@ export function mountExplorer(container, app) {
   }
   function colourScale(vals) {
     const lo = Math.min(...vals), hi = Math.max(...vals);
-    const a = cssVar('--accent-soft'), b = cssVar('--accent');
+    const a = cssVar('--accent-soft'), b = cssVar('--chart-1');
     return (v) => mix(a, b, hi > lo ? (v - lo) / (hi - lo) : 1);
   }
   function draw() {
@@ -242,9 +291,10 @@ export function mountExplorer(container, app) {
     legend.replaceChildren();
     if (!result) { geo = null; return; }
     const { xs, ys, cells } = result;
-    const mono = cssVar('--font-mono');
-    ctx.font = `10.5px ${mono}`;
-    const left = 52, bottom = 36, top = 10, right = 12;
+    ctx.font = `13px ${cssVar('--font-ui')}`;
+    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
+    // room for the numbers next to the upright axis label
+    const left = Math.max(44, 32 + Math.max(...yt.map((v) => ctx.measureText(tick(v)).width))), bottom = 44, top = 4, right = 4;
     const pw = Math.max(20, w - left - right), ph = Math.max(20, h - top - bottom);
     const cw = pw / xs.length, ch = ph / ys.length;
     geo = { left, top, cw, ch, pw, ph };
@@ -265,8 +315,7 @@ export function mountExplorer(container, app) {
         let fill;
         if (state.metric === 'score') {
           const f = c.total ? c.score / c.total : 1;
-          fill = f >= 1 ? cssVar('--ok') : f >= 0.5 ? cssVar('--warn-soft') : cssVar('--bad-soft');
-          if (f >= 1) fill = mix(cssVar('--ok-soft'), cssVar('--ok'), 0.75);
+          fill = f >= 1 ? cssVar('--chart-1') : f >= 0.5 ? cssVar('--warn-soft') : cssVar('--bad-soft');
         } else {
           const v = metricValue(c);
           fill = v === null ? cssVar('--surface-2') : scale(v);
@@ -285,8 +334,9 @@ export function mountExplorer(container, app) {
     const cx = xs.length > 1 ? left + ((p[result.xKey] - xs[0]) / (xs[xs.length - 1] - xs[0])) * (pw - cw) + cw / 2 : left + cw / 2;
     const cy = ys.length > 1 ? top + ph - (((p[result.yKey] - ys[0]) / (ys[ys.length - 1] - ys[0])) * (ph - ch) + ch / 2) : top + ph / 2;
     if (cx >= left && cx <= left + pw && cy >= top && cy <= top + ph) {
-      ctx.strokeStyle = cssVar('--mountain'); ctx.lineWidth = 2;
-      ctx.beginPath(); ctx.arc(cx, cy, Math.max(4, Math.min(cw, ch) * 0.28), 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#000'; ctx.lineWidth = 5;
+      ctx.beginPath(); ctx.arc(cx, cy, Math.max(5, Math.min(cw, ch, 40) * 0.28), 0, Math.PI * 2); ctx.stroke();
+      ctx.strokeStyle = '#fff'; ctx.lineWidth = 2; ctx.stroke();
     }
     if (hover) {
       ctx.strokeStyle = cssVar('--ink'); ctx.lineWidth = 2;
@@ -298,28 +348,26 @@ export function mountExplorer(container, app) {
     const xt = xs.length <= 12 ? xs : axisTicks(xs[0], xs[xs.length - 1], false, 6);
     for (const v of xt) {
       const px = xs.length > 1 ? left + ((v - xs[0]) / (xs[xs.length - 1] - xs[0])) * (pw - cw) + cw / 2 : left + cw / 2;
-      ctx.fillText(tickFormat(v), px, top + ph + 4);
+      ctx.fillText(tick(v), px, top + ph + 4);
     }
-    ctx.fillStyle = cssVar('--ink-3');
-    ctx.fillText(xAx.unit ? `${xAx.label} (${xAx.unit})` : xAx.label, left + pw / 2, top + ph + 19);
+    ctx.fillText(named(xAx), left + pw / 2, top + ph + 24);
     ctx.textAlign = 'right'; ctx.textBaseline = 'middle'; ctx.fillStyle = cssVar('--ink-2');
-    const yt = ys.length <= 12 ? ys : axisTicks(ys[0], ys[ys.length - 1], false, 6);
     for (const v of yt) {
       const py = ys.length > 1 ? top + ph - (((v - ys[0]) / (ys[ys.length - 1] - ys[0])) * (ph - ch) + ch / 2) : top + ph / 2;
-      ctx.fillText(tickFormat(v), left - 6, py);
+      ctx.fillText(tick(v), left - 6, py);
     }
-    ctx.save(); ctx.translate(11, top + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center'; ctx.fillStyle = cssVar('--ink-3');
-    ctx.fillText(yAx.unit ? `${yAx.label} (${yAx.unit})` : yAx.label, 0, 0); ctx.restore();
+    ctx.save(); ctx.translate(9, top + ph / 2); ctx.rotate(-Math.PI / 2); ctx.textAlign = 'center';
+    ctx.fillText(named(yAx), 0, 0); ctx.restore();
     // legend
     const sw = (color, text) => el('span', { class: 'ex-key' }, el('i', { style: { background: color } }), text);
     if (state.metric === 'score') {
-      legend.append(sw(mix(cssVar('--ok-soft'), cssVar('--ok'), 0.75), 'meets all'), sw(cssVar('--warn-soft'), 'meets some'),
-        sw(cssVar('--bad-soft'), 'meets few or none'), sw(hatch, 'invalid geometry'));
+      legend.append(sw(cssVar('--chart-1'), 'Meets all'), sw(cssVar('--warn-soft'), 'At least half'),
+        sw(cssVar('--bad-soft'), 'Fewer'), sw(hatch, 'Cannot be folded'));
     } else if (nums && nums.length) {
-      legend.append(sw(cssVar('--accent-soft'), `${fmt(Math.min(...nums), 2)}`), sw(cssVar('--accent'), `${fmt(Math.max(...nums), 2)}`),
-        sw(hatch, 'invalid'), el('span', { class: 'ex-key muted', text: 'dark strip = misses a requirement' }));
+      legend.append(sw(cssVar('--accent-soft'), `${fmt(Math.min(...nums), 2)}`), sw(cssVar('--chart-1'), `${fmt(Math.max(...nums), 2)}`),
+        sw(hatch, 'Cannot be folded'), el('span', { class: 'ex-key', text: 'Dark edge: misses a requirement' }));
     }
-    legend.append(el('span', { class: 'ex-key' }, el('i', { class: 'ex-ring' }), 'current design'));
+    legend.append(el('span', { class: 'ex-key' }, el('i', { class: 'ex-ring' }), 'This design'));
   }
 
   function cellAt(ev) {
@@ -336,14 +384,13 @@ export function mountExplorer(container, app) {
     if (!at || !at.c) { hover = null; tip.hidden = true; draw(); return; }
     hover = { xi: at.xi, yi: at.yi };
     const c = at.c, xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
-    const lines = [`${xAx.label} ${result.xs[at.xi]}${xAx.unit ? ` ${xAx.unit}` : ''} · ${yAx.label} ${result.ys[at.yi]}${yAx.unit ? ` ${yAx.unit}` : ''}`];
-    if (!c.valid) lines.push(c.reason || 'Invalid geometry');
+    const lines = [`${xAx.label} ${withUnit(result.xs[at.xi], xAx)}`, `${yAx.label} ${withUnit(result.ys[at.yi], yAx)}`];
+    if (!c.valid) lines.push(c.reason || 'Cannot be folded');
     else {
-      lines.push(c.bistable ? `Snaps: ${fmt(c.snapP, 2)} N, barrier ${fmt(c.barrier, 1)} mJ` : 'Single stable state');
-      if (c.ratio !== null) lines.push(`Folded/deployed ${fmt(c.ratio, 2)} · stroke ${fmt(c.stroke, 1)} mm`);
-      if (c.safety !== null) lines.push(`Buckling safety ×${fmt(c.safety, 1)}`);
-      if (c.peakStrain !== null) lines.push(`Peak strain ${fmt(100 * c.peakStrain, 2)}%`);
-      lines.push(`${c.score} of ${c.total} requirements · click to load`);
+      lines.push(c.bistable ? `Snaps at ${fmt(c.snapP, 2)} N` : 'One stable state');
+      if (c.stroke !== null) lines.push(`Stroke ${fmt(c.stroke, 1)} mm`);
+      if (c.safety !== null) lines.push(`Buckles at ${fmt(c.safety, 1)}× the push`);
+      lines.push(`Meets ${c.score} of ${c.total} requirements`);
     }
     tip.replaceChildren(...lines.map((t) => el('div', { text: t })));
     tip.hidden = false;
@@ -352,7 +399,7 @@ export function mountExplorer(container, app) {
     draw();
   });
   canvas.addEventListener('pointermove', onMove);
-  canvas.addEventListener('pointerleave', () => { hover = null; tip.hidden = true; draw(); });
+  canvas.addEventListener('pointerleave', () => { onMove.cancel(); hover = null; tip.hidden = true; draw(); });
   canvas.addEventListener('click', (ev) => {
     const at = cellAt(ev);
     if (!at || !at.c) return;
@@ -361,12 +408,13 @@ export function mountExplorer(container, app) {
 
   function load(xv, yv, c) {
     const xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
-    store.setParams({ [result.xKey]: xv, [result.yKey]: yv });
-    app.toast(`Loaded ${xAx.label.toLowerCase()} ${xv}${xAx.unit ? ` ${xAx.unit}` : ''}, ${yAx.label.toLowerCase()} ${yv}${yAx.unit ? ` ${yAx.unit}` : ''}.${c && !c.valid ? ' That design is invalid.' : ''}`, c && c.valid ? 'ok' : 'warn');
+    const go = cellLoad(result, store.params, xv, yv);
+    if (go.replace) store.load(go.params); else store.setParams(go.params);
+    app.toast(`Opened ${xAx.label.toLowerCase()} ${withUnit(xv, xAx)}, ${yAx.label.toLowerCase()} ${withUnit(yv, yAx)}. ${c && !c.valid ? 'It cannot be folded.' : 'Undo goes back.'}`, c && c.valid ? 'ok' : 'warn');
   }
 
   function renderList() {
-    list.replaceChildren();
+    found.hidden = !result;
     if (!result) return;
     const rows = [];
     result.cells.forEach((c, i) => {
@@ -376,16 +424,19 @@ export function mountExplorer(container, app) {
     const key = sortSel.value;
     const v = (r) => (key === 'stroke' ? -(r.c.stroke ?? -Infinity) : key === 'safety' ? -(r.c.safety ?? -Infinity) : (r.c.snapP ?? Infinity));
     rows.sort((a, b) => v(a) - v(b));
-    if (!rows.length) { list.append(el('li', { class: 'muted ex-none', text: 'No design in this scan meets every requirement. Widen the ranges or relax a requirement.' })); return; }
-    const xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
-    for (const r of rows.slice(0, 8)) {
-      const btn = el('button', { type: 'button', class: 'btn btn-sm', text: 'Load' });
-      btn.addEventListener('click', () => load(r.x, r.y, r.c));
-      list.append(el('li', { class: 'ex-item' },
-        el('span', { class: 'num', text: `${xAx.label} ${r.x} · ${yAx.label} ${r.y}` }),
-        el('span', { class: 'muted num', text: `${r.c.snapP !== null ? `${fmt(r.c.snapP, 2)} N` : '–'} · stroke ${fmt(r.c.stroke, 0)} mm${r.c.safety !== null ? ` · ×${fmt(r.c.safety, 1)}` : ''}` }),
-        btn));
+    if (!rows.length) {
+      list.replaceChildren(el('p', { text: 'No design in this scan meets every requirement. Widen the ranges or drop a requirement.' }));
+      return;
     }
+    const xAx = axisOf(result.xKey), yAx = axisOf(result.yKey);
+    const cell = (value, digits) => el('td', { text: value === null ? '–' : fmt(value, digits) });
+    list.replaceChildren(el('table', { class: 'ex-table' },
+      el('thead', {}, el('tr', {}, ...[named(xAx), named(yAx), 'Snap force (N)', 'Stroke (mm)', 'Buckling (×)'].map((t) => el('th', { scope: 'col', text: t })),
+        el('td', {}))),
+      el('tbody', {}, ...rows.slice(0, LISTED).map((r) => el('tr', {}, el('td', { text: tick(r.x) }), el('td', { text: tick(r.y) }),
+        cell(r.c.snapP, 2), cell(r.c.stroke, 0), cell(r.c.safety, 1),
+        el('td', {}, el('button', { type: 'button', class: 'btn', text: 'Open', 'aria-label': `Open ${xAx.label} ${r.x}, ${yAx.label} ${r.y}`,
+          onclick: () => load(r.x, r.y, r.c) })))))));
   }
 
   syncForm();
@@ -394,8 +445,7 @@ export function mountExplorer(container, app) {
       if (!change) return;
       if (change.kind === 'params') {
         syncForm();
-        if (result && change.keys.some((k) => k !== result.xKey && k !== result.yKey)) markStale();
-        else draw();
+        if (result) checkStale(); else draw();
       } else if (change.kind === 'theme') draw();
     },
     resize() { if (active) draw(); },

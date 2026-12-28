@@ -35,8 +35,8 @@ export const METHODS = [
     title: 'Geometry and the two stable states',
     body: [
       'Every floor is a ring of rigid triangular panels joined by hinges. The polygon edges are exact chords of the design circle, a = 2R·sin(π/n), so the printed panels close into the polygon you asked for. A flat strip with shift s and height h can only fold into shapes in which all creases keep their printed lengths. That leaves exactly two solutions, sin(φ − π/n) = (2s − a)/(2R), whose twists add up to π + 2π/n: the taller one is the deployed state, the shorter one the folded state (Guest & Pellegrino 1994; Cai et al. 2015; Reid et al. 2017).',
-      '“Design by folded heights” solves the same equations backwards from the two heights you enter. The window under the folded height shows which values keep both states reachable; in flat-pattern mode the bistable window lists the crease angles that do.',
-      'The fabrication tolerance in the summary is how far the folded floor height moves when the printed crease angle is off by one degree (central difference on the exact geometry). It grows quickly near the edges of the bistable window.',
+      '“Design by crease angle” keeps the folded height you enter and finds the deployed height that gives the angle; there is one for every angle between 90° and the limit shown under the slider. “Folded heights” solves the same equations backwards from two heights, and the line under the folded height says which values keep both states reachable. By flat pattern, the line under the crease angle gives the angles that do at that strip height.',
+      '“If the angle is 1° off” under the tube is how far the folded floor height moves when the printed crease angle is off by one degree (central difference on the exact geometry). It grows quickly near the ends of that range.',
     ],
     limits: 'Limits: the in-between shapes are not rigid; getting from one state to the other needs the panels to stretch or wrinkle, which is what the energy model below describes. A state is rejected when it would need a negative height or a twist of 180° or more.',
   },
@@ -67,7 +67,7 @@ export const METHODS = [
   {
     title: 'Buckling',
     body: [
-      'The whole stack is checked as a column. Its bending and shear stiffness come from the same energy model: the lateral and rocking flexibility of one floor at the deployed state is fitted to a Timoshenko cantilever. The Euler load Pe = π²·EI/(K·L)² for the chosen end supports (effective length factor K = 2, 1, 0.7 or 0.5) is reduced for shear, Pcr = Pe/(1 + Pe/GA) (Timoshenko & Gere 1961). The safety factor compares Pcr with the snap force: if it is too low, the tube bows sideways before it snaps through.',
+      'The whole stack is checked as a column. Its bending and shear stiffness come from the same energy model: the lateral and rocking flexibility of one floor at the deployed state, with the coupling between the two that a twisted floor has, is fitted to a Timoshenko cantilever. The Euler load Pe = π²·EI/(K·L)² for the chosen end supports (effective length factor K = 2, 1, 0.7 or 0.5) is reduced for shear, Pcr = Pe/(1 + Pe/GA) (Timoshenko & Gere 1961). The safety factor compares Pcr with the snap force: if it is too low, the tube bows sideways before it snaps through.',
     ],
     limits: 'Limits: linear buckling of a perfect, straight column; imperfections, local wrinkling of panels and the stiffness change during compression are not included.',
   },

@@ -101,6 +101,76 @@ export function stripFromFlat(n, R, h, gamma) {
   return { a, s, h, b: Math.hypot(s, h), c: Math.hypot(s - a, h) };
 }
 
+// ── design by crease angle ────────────────────────────────────────────────
+// Write the deployed twist as phi0 = pi/n + beta. Both states are reachable for
+// pi/n < beta <= pi/2 (the folded twist stays below pi), with
+//
+//   s = a/2 + R sin(beta),   h^2 = H1^2 + fold2(beta)
+//
+// where fold2 is h^2 of the strip that folds completely flat. Over that range s
+// rises and h falls, so the crease angle rises with beta and has one solution.
+
+/** h^2 of the strip with deployed twist pi/n + beta whose folded height is 0. */
+function fold2(n, R, beta) {
+  const S = Math.sin(Math.PI / n) + Math.sin(beta);
+  return R * R * (2 + 2 * Math.cos(beta - Math.PI / n) - S * S);
+}
+
+/** Root of an increasing function on [lo, hi]. */
+function bisect(f, lo, hi) {
+  for (let k = 0; k < 80; k++) {
+    const mid = (lo + hi) / 2;
+    if (f(mid) < 0) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/**
+ * Crease angles (radians, both ends excluded) for which a tube with folded floor
+ * height H1 has two reachable states. At `lo` the folded twist reaches 180 deg; at
+ * `hi` the two states merge.
+ */
+export function angleWindow(n, R, H1) {
+  const half = Math.PI / 2;
+  return { lo: half, hi: Math.PI - Math.atan2(Math.sqrt(H1 * H1 + fold2(n, R, half)), R * (1 - Math.sin(Math.PI / n))) };
+}
+
+/**
+ * Design by the crease angle gamma (see stripFromFlat) and the folded height H1 of
+ * one floor; the deployed height H0 follows. Returns null outside angleWindow.
+ */
+export function stripFromAngle(n, R, gamma, H1) {
+  const w = angleWindow(n, R, H1);
+  if (!(gamma > w.lo && gamma < w.hi)) return null;
+  const a = chord(n, R), S = Math.sin(Math.PI / n);
+  const height = (beta) => Math.sqrt(H1 * H1 + fold2(n, R, beta));
+  // tan(pi - gamma) = h / (s - a), written without the pole at 90 deg
+  const beta = bisect((x) => R * (Math.sin(x) - S) * Math.sin(gamma) + Math.cos(gamma) * height(x), Math.PI / n, Math.PI / 2);
+  const s = a / 2 + R * Math.sin(beta), h = height(beta);
+  return {
+    a, s, h, b: Math.hypot(s, h), c: Math.hypot(s - a, h),
+    H0: Math.sqrt(H1 * H1 + 4 * R * R * Math.cos(Math.PI / n) * Math.cos(beta)),
+    phi0: Math.PI / n + beta, phi1: Math.PI / n + Math.PI - beta,
+  };
+}
+
+/** The folded height below which crease angle gamma gives two states; null when none does. */
+export function foldedHeightLimit(n, R, gamma) {
+  if (!(gamma > Math.PI / 2)) return null;
+  const h = R * (1 - Math.sin(Math.PI / n)) * Math.tan(Math.PI - gamma);
+  const H2 = h * h - fold2(n, R, Math.PI / 2);
+  return H2 > 0 ? Math.sqrt(H2) : null;
+}
+
+/** Crease angles (radians) for which a flat strip of height h has two reachable states, or null. */
+export function flatAngleWindow(n, R, h) {
+  const first = Math.PI / n, last = Math.PI / 2, a = chord(n, R);
+  if (h * h <= fold2(n, R, last)) return null;                      // the panels cannot close up at any angle
+  const beta = h * h >= fold2(n, R, first) ? first : bisect((x) => h * h - fold2(n, R, x), first, last);
+  const at = (x) => flatAngle(a, a / 2 + R * Math.sin(x), h);
+  return { lo: at(beta), hi: at(last) };
+}
+
 /** Inverse of stripFromFlat: the short-diagonal angle (radians) of a strip. */
 export function flatAngle(a, s, h) {
   return Math.PI - Math.atan2(h, s - a);
@@ -155,10 +225,13 @@ export const unit = (p) => { const l = norm(p) || 1; return [p[0] / l, p[1] / l,
  * mountain (convex seen from outside), negative = valley; magnitude in [0, pi].
  */
 export function foldAngle(p, q, r, u) {
-  const e = unit(sub(q, p));
-  const n1 = cross(sub(q, p), sub(r, p));
-  const n2 = cross(sub(p, q), sub(u, q));
-  const y = dot(cross(n1, n2), e);
-  const x = dot(n1, n2);
-  return Math.atan2(y, x);
+  // n1 = pq x pr, n2 = qp x qu, angle = atan2((n1 x n2) . pq/|pq|, n1 . n2), written out
+  // without arrays: the energy path needs this a few hundred thousand times
+  const ex = q[0] - p[0], ey = q[1] - p[1], ez = q[2] - p[2];
+  const rx = r[0] - p[0], ry = r[1] - p[1], rz = r[2] - p[2];
+  const ux = u[0] - q[0], uy = u[1] - q[1], uz = u[2] - q[2];
+  const ax = ey * rz - ez * ry, ay = ez * rx - ex * rz, az = ex * ry - ey * rx;
+  const bx = ez * uy - ey * uz, by = ex * uz - ez * ux, bz = ey * ux - ex * uy;
+  const y = (ay * bz - az * by) * ex + (az * bx - ax * bz) * ey + (ax * by - ay * bx) * ez;
+  return Math.atan2(y / (Math.sqrt(ex * ex + ey * ey + ez * ez) || 1), ax * bx + ay * by + az * bz);
 }

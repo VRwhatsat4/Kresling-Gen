@@ -154,7 +154,9 @@ export function point(tube, [ring, i]) {
  *   mode 'uniform': every floor at the same height, from deployed (0) to folded (1)
  *   mode 'sequential': floors collapse one after another, top floor first
  *   phiOfH(H): relaxed twist at floor height H (from the energy analysis). If
- *   omitted, the twist is interpolated linearly between the two states.
+ *   omitted, the twist is interpolated linearly between the two states. At both ends
+ *   of the fold the tube has the state's own twist: creases that rest elsewhere pull
+ *   the relaxed twist away from it, and that difference is faded in over the fold.
  * Monostable designs (no folded state) compress to 40% of the deployed height.
  */
 export function foldStates(design, compress, mode = 'uniform', phiOfH = null) {
@@ -164,10 +166,11 @@ export function foldStates(design, compress, mode = 'uniform', phiOfH = null) {
   const H0 = dep.H;
   const H1 = fol && fol.ok ? fol.H : 0.4 * H0;
   const phi1 = fol && fol.ok ? fol.phi : dep.phi;
+  const off0 = phiOfH ? dep.phi - phiOfH(H0) : 0;
+  const off1 = phiOfH && fol && fol.ok ? fol.phi - phiOfH(H1) : 0;
   const at = (u) => {
     const H = H0 + (H1 - H0) * u;
-    const phi = phiOfH ? phiOfH(H) : dep.phi + (phi1 - dep.phi) * u;
-    return [H, phi];
+    return [H, phiOfH ? phiOfH(H) + off0 * (1 - u) + off1 * u : dep.phi + (phi1 - dep.phi) * u];
   };
   const c = Math.min(1, Math.max(0, compress));
   const Hs = [], phis = [];

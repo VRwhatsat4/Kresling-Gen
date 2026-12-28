@@ -2,13 +2,15 @@
 // (js/render/view3d.js and js/render/moldview.js). No DOM access at import.
 //
 // World frame: mm, z up. The eye orbits `target` at the distance where the
-// model's bounding sphere fills the shorter side of the view (fit). Zoom and
+// model fills the view (fit): its bounding sphere the height, its reach from
+// the axis the width, so a tall tube fills a narrow view. Zoom and
 // pan act on the image plane (a focal-length zoom), so the eye never moves
 // into the model and no near-plane clipping is needed.
 //
 //   const cam = new OrbitCamera({ yaw, pitch, fov, minPitch, maxPitch })   radians
 //   cam.setViewport(w, h)        drawing area in CSS px
-//   cam.fit(center, radius)      aim at center; keeps yaw, pitch, zoom and pan
+//   cam.fit(center, radius, wide = radius)   aim at center; keeps yaw, pitch, zoom and pan
+//                                (wide: largest distance from the upright axis through it)
 //   cam.orbit(dYaw, dPitch)      pitch is clamped to [minPitch, maxPitch]
 //   cam.zoomAt(k, x, y)          zoom by k keeping the image point under (x, y) fixed
 //   cam.panBy(dx, dy)            px
@@ -47,6 +49,7 @@ export class OrbitCamera {
     this.pan = [0, 0];                               // image-plane offset, in focal lengths
     this.target = [0, 0, 0];
     this.radius = 1;
+    this.wide = 1;
     this.w = 1;
     this.h = 1;
     this.version = 1;
@@ -62,12 +65,14 @@ export class OrbitCamera {
     this._changed();
   }
 
-  fit(center, radius) {
+  fit(center, radius, wide = radius) {
     const r = Number.isFinite(radius) && radius > 0 ? radius : 1;
+    const b = Number.isFinite(wide) && wide > 0 ? wide : r;
     const t = this.target;
-    if (t[0] === center[0] && t[1] === center[1] && t[2] === center[2] && r === this.radius) return;
+    if (t[0] === center[0] && t[1] === center[1] && t[2] === center[2] && r === this.radius && b === this.wide) return;
     this.target = [center[0], center[1], center[2]];
     this.radius = r;
+    this.wide = b;
     this._changed();
   }
 
@@ -85,11 +90,11 @@ export class OrbitCamera {
   /** Focal length in px at zoom 1. */
   focal() { return (this.h / 2) / Math.tan(this.fov / 2); }
 
-  /** Eye distance that fits the bounding sphere into the narrower field of view. */
+  /** Eye distance that fits the model into the height and the width of the view. */
   distance() {
-    const tv = Math.tan(this.fov / 2);
-    const half = Math.atan(Math.min(tv, tv * (this.w / this.h)));
-    return (this.radius * this.margin) / Math.sin(half);
+    const f = this.focal();
+    const need = (r, px) => (r * this.margin) / Math.sin(Math.atan(px / 2 / f));
+    return Math.max(need(this.radius, this.h), need(this.wide, this.w));
   }
 
   zoomAt(k, x, y) {

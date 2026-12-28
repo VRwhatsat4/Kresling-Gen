@@ -55,21 +55,25 @@ is never needed.
 
 | file | what it gives you |
 |---|---|
-| `js/core/kresling.js` | exact rigid-panel geometry, vector helpers, `foldAngle` |
+| `js/core/kresling.js` | exact rigid-panel geometry (`stripFromAngle`, `stripFromHeights`, `stripFromFlat`, `rigidStates`; the limits `angleWindow`, `foldedHeightLimit`, `flatAngleWindow`), vector helpers, `foldAngle` |
 | `js/core/params.js` | `SCHEMA` (every control: key, group, type, label, unit, min/max/step, default, options, help, `when`), `GROUPS`, `DEFAULTS`, `PRESETS`, `MATERIALS`, `PAGES`, `normalizeParams`, `migrateParams` and `RENAMED_KEYS` (older key names: `ext` → `ringBottom`/`ringTop`), `materialFields`, `APP_NAME`, `APP_VERSION` |
 | `js/core/design.js` | `computeDesign(params)` → design (see §4), `convertMode`, `bistableAngleWindow`, `foldedHeightWindow`, `foldAnglesAt` |
 | `js/core/pattern.js` | `buildPattern(design)` → pattern of the WHOLE stack on one sheet (`floors` = floors × stack count, `creaseSpacing`; segments with kind/family/tab/len/full, outline (the sheet rectangle), vertices, width, height, rowY, rings {bottom, top}, endKind, body, seams, tabs, totals, area); `clipConvex`, `polygonArea` |
 | `js/core/layout.js` | `layoutPattern(pattern, params)` → page placement, `fits`, `info` rect, `tiles`; `autoFitPercent`; `INFO_H`, `TILE_OVERLAP` |
-| `js/core/tube.js` | `buildTube(design, Hs, phis, { endRings })` (end rings: one height or `{ bottom, top }`; always round: cylinders through the polygon corners plus a flat lip to the polygon sides, a lip ring and a rim ring each after ring N (`rimBottom`, `rimTop`), `zMin`/`zMax`), `ringHeights(spec)`, `circleSteps(n)`, `ringStarts(tube)`, `foldStates(design, compress, mode, phiOfH)`, `point` |
-| `js/core/mold.js` | `moldLayout(pattern, params)` → ridge segments for the two embossing plates, at the print scale, ridge width limited to the crease spacing, plus the registration `border` on the sheet outline; `moldNotes(layout)` |
-| `js/core/info.js` | `infoLines(design, pattern, layout)`, `LEGEND`, `SCALE_BAR_MM` |
+| `js/core/tube.js` | `buildTube(design, Hs, phis, { endRings })` (end rings: one height or `{ bottom, top }`; always round: cylinders through the polygon corners plus a flat lip to the polygon sides, a lip ring and a rim ring each after ring N (`rimBottom`, `rimTop`), `zMin`/`zMax`), `ringHeights(spec)`, `circleSteps(n)`, `ringStarts(tube)`, `foldStates(design, compress, mode, phiOfH)` (exactly the rigid states at both ends of the fold), `point` |
+| `js/core/mold.js` | `moldLayout(pattern, params)` → ridge segments for the two embossing plates, at the print scale, ridge width limited to the crease spacing, a ridge on every crease (the end clearance gives way on short ones: `gapReduced`), plus the registration `border` on the sheet outline; `moldNotes(layout)` |
+| `js/core/info.js` | `infoLines(design, pattern, layout)`, `LEGEND`, `legendFor(pattern)`, `scaleBar(layout)` → `{ mm, len }`: the bar as printed (50 mm of pattern, less in a narrow info box). Every text that names its length takes it from there; `barIn`, `INFO_PAD`, `legendMargin` |
 | `js/physics/mechanics.js` | floor energy model (CST panels + hinges): `makeFloorModel`, `floorEnergy`, `relaxTwist`, `energyPath`, `analysePath`, `makePoseEnergy`, `hessian6`, `jacobiEigen`, `panelBucklingStrain`, `hingeStiffness`, `wrapAngle` |
 | `js/app/store.js` | `createStore()`; params with undo/redo, view state, memoised `design()`, `pattern()`, `layout()`, user presets; `VIEW_DEFAULTS` lists every view key |
 | `js/app/util.js` | `el`, `debounce`, `rafThrottle`, `fmt`, `fmtSI`, `clamp`, `fitCanvas`, `storage`, `fileStem(params, { scaled })` (adds `_left` for a mirrored pattern and, for files at the print scale, `_80pct` when the scale is not 100 %) |
 | `js/app/share.js` | share links: `shareHash(params)` → `#v=1&key=value…` (values that differ from the frozen `LINK_BASE`), `shareUrl(params, location)`, `readShareHash(hash)` → `null` \| `{ ok, params, ignored }` \| `{ ok: false, error }`, `LIVE_URL` |
 | `js/ui/theme.js` | `cssVar`, `PRINT`, `DASH`, `onThemeChange`, theme preference `themePref()`, `setThemePref('auto'\|'light'\|'dark')`, `nextThemePref()` (index.html applies a saved choice before the first paint) |
 | `js/ui/openfile.js` | `openDesignFile(app, file)` (Open button and drop), `installDropOpen(app)` (drop a design file anywhere on the page) |
-| `js/ui/sectionnav.js` | `mountSectionNav(container)`: the bottom section bar on phones (Design, Pattern, 3-D, Analysis) |
+| `js/ui/sectionnav.js` | `mountSectionNav(container, app)`: the view bar on phones (Design, Pattern, Molds, Analysis, Explorer); sets `store.view.screen` |
+| `js/ui/popover.js` | `popover(host, button, menu, { items, onOpen })`: every menu that opens under a button |
+| `js/ui/exportmenu.js` | `EXPORTS`, `mountExportMenu(app)` → `{ node, sync }`: the Export menu, placed by the top bar |
+| `js/ui/checks.js` | `checkList(facts)` (pure), `mountChecks`: the checks under the tube; each opens its details |
+| `js/ui/states.js` | `stateRows(design)`, `designFacts(design)` (pure), `mountStates`: sizes in both stable states |
 | `js/ui/shortcuts.js` | `keyAction(event)`, `installShortcuts(app, { fit, share, theme, help })`, `SHORTCUTS` (listed in the help dialog) |
 | `js/export/save.js` | `saveFile(filename, data, mime)`, `saveMessage(result)`, `primeSaving()`, `isHosted()` |
 | `js/export/zip.js` | `zipFiles([{name, data}])`, `crc32`, `toBytes` |
@@ -83,6 +87,11 @@ are copies inside a seam strip: same style, drawn at 60 % opacity on screen (ful
 strength in exports).
 
 ## 4. The design object (from `computeDesign`)
+
+How the shape is given is `params.designBy`: `'angle'` (default: `angle` + `H1`),
+`'heights'` (`H0` + `H1`) or `'flat'` (`hFlat` + `angle`). The other shape params are kept but
+unused, so read the shape from the fields below, never from `params.H0` and the like.
+`convertMode(params, toMode)` gives the same tube in another mode.
 
 `params` (normalised), `n`, `D`, `R`, `a` (polygon side), `chir`, `chirEff`, `floors`,
 `stack`, `totalFloors`, `stacking`, `errors[]`, `warnings[]`, `notes[]`, `valid`,
@@ -116,8 +125,13 @@ All functions take a `design` and memoise on a key built from `JSON.stringify(de
   deployed well and barrier) or null; `releaseForce` likewise (tensile peak). Uses
   `makeFloorModel(geo, design.material, { stacking, panel: params.panel,
   restStates: [deployed, folded(if ok)], restFrac: params.restPct/100 })` and `energyPath`.
+  At each height `relaxTwist` scans the whole half turn (120 steps), then searches the three
+  lowest valleys and the twists where a crease keeps its length: a valley can be narrower
+  than a step. Thin panels (`epsCr`) are capped at the buckling stress E·epsCr in each
+  principal direction, not at the strain; `stiffnessSetup` in modal.js knows the same corners.
+  `QUICK` is the coarser resolution of the explorer and the thickness sweep.
 - `phiAtHeightFn(design)` → `(H) => phi` (linear interpolation of the relaxed twist on the
-  energy path) or `null` when invalid. Used by the 3-D view and STL for in-between shapes.
+  energy path) or `null` when invalid. Used by the 3-D view for in-between shapes.
 - `strainCheck(design)` → `{ ok, peak (fraction), atH, limit (fraction), pass }`: peak
   panel strain along the path between the two wells (between deployed well and H = 0 if
   monostable), vs `params.strainMax/100`.
@@ -141,8 +155,10 @@ inertias kg·m²).
 `js/physics/buckling.js`
 - `bucklingCheck(design)` → `{ ok, reason?, EI (N·mm²), GA (N, Infinity if shear-rigid), length,
   K, Pe, Pcr, snapP, safety, required, pass, endCond, notes[] }`. EI/GA from the lateral–rocking
-  2×2 flexibility of one floor at the deployed state (Timoshenko cantilever fit:
-  EI = H / C_rr, GA = H / (C_uu − H³/(3EI)), average the x/y planes; note rx turns z toward −y).
+  flexibility of one floor at the deployed well of the energy path (Timoshenko cantilever fit:
+  EI = H / C_rr, GA = H / (C_uu − H³/(3EI)), C_uu and C_rr averaged over x and y; note rx turns z
+  toward −y). C is the inverse of the whole 4×4 block (ux, uy, rx, ry): a floor is chiral, and
+  without the ux–rx coupling the load comes out 2 to 3 times too high.
   Column length = whole stack deployed length; K: fixed-free 2, pinned 1, fixed-pinned 0.7,
   fixed-fixed 0.5; Pe = π²EI/(KL)²; Pcr = Pe/(1 + Pe/GA). snapP from `energyAnalysis`.
   safety = Pcr / snapP; pass = safety ≥ params.safety (null when monostable).
@@ -153,7 +169,7 @@ inertias kg·m²).
   (mJ/floor or null), snap[] (N or null), bistable[], current }` (use coarser energy paths).
 
 `js/physics/explore.js`
-- `EXPLORE_AXES` → `[{ key, label, unit, min, max, integer, modes: ['heights'|'flat'...] }]`
+- `EXPLORE_AXES` → `[{ key, label, unit, min, max, integer, modes: ['angle'|'heights'|'flat'...] }]`
   covering n, dia, H0, H1, hFlat, angle, floors, thick, hingeW, restPct.
 - `evaluateDesign(params, req)` → `{ valid, status, bistable, snapP, barrier, stroke, ratio,
   fits, fitScale, safety, peakStrain, meets {bistable, buckling, fits, strain}, score, total,
@@ -165,7 +181,7 @@ inertias kg·m²).
 `js/export/svg.js`: `patternSVG(design, pattern, layout, { tile } = {})` → string. One page
 (`width/height` in mm, `viewBox` in mm), white sheet, groups `<g id="cut">`, `<g id="mountain">`,
 `<g id="valley">`, `<g id="endring">`, `<g id="glue">`, `<g id="info">` (Inkscape-friendly layer attributes), info box
-(`infoLines`, `legendFor`, 50 mm scale bar) in `layout.info`. With `tile` (one of `layout.tiles`)
+(`infoLines`, `legendFor`, the scale bar of `scaleBar`) in `layout.info`. With `tile` (one of `layout.tiles`)
 render that page window plus overlap/alignment marks and a page label.
 `js/export/pdf.js`: `patternPDF(design, pattern, layout)` → `Uint8Array`: hand-written
 PDF 1.4, vector, one page when it fits, otherwise one page per tile; Helvetica (standard 14,
@@ -179,19 +195,25 @@ CONTINUOUS, DASHED, DASHDOT; LINE entities.
 `readDesignFile(text)` → `{ ok, params, ignored, source, notes }` | `{ ok: false, error }` (validate, normalise; presets exported by Kresling-crease-Gen are converted crease for crease, `source: 'crease-gen'`).
 `js/export/stl.js`: `tubeSTL(design, { compress = 0, mode = 'uniform', wall, phiOfH, endRings = { bottom: params.ringBottom, top: params.ringTop } })` →
 `ArrayBuffer` (binary STL, closed solid with wall thickness, outward normals, mm, with the round end rings);
+`tubeNotes(tubeMesh(design))` → sentences on where the wall is thinner than asked;
 `moldSTL(moldLayout, which)` → `ArrayBuffer` ('mountain' | 'valley': base slab + one closed
 prism per ridge). `meshStats(arrayBuffer)` → `{ triangles, volume, watertight, bbox }`.
 
 ## 7. DOM, CSS and the mount protocol (agent "shell" builds; others mount into it)
 
 `index.html` (root) loads `css/app.css`, `css/flat.css`, `css/view3d.css`, `css/panels.css`,
-`css/explorer.css`, the Google Fonts link (IBM Plex Sans, IBM Plex Sans Condensed,
-IBM Plex Mono), and exactly `<script type="module" src="js/main.js"></script>`.
+`css/explorer.css`, the Google Fonts link (Sofia Sans), and exactly
+`<script type="module" src="js/main.js"></script>`.
 
-Containers (ids): `#app`, `#topbar`, `#sidebar`, `#center` with `#center-tabs` and panes
-`#pane-pattern`, `#pane-mold`, `#pane-explorer`; `#right` with `#pane-3d` and `#pane-analysis`;
-`#actions`; `#section-nav` (phones only); `#toast-root`; `#sources` (dialog). Panes are flex/grid children that fill their
+Containers (ids): `#app`, `#topbar`, `#work` with `#sidebar` (controls), `#center` (`#center-tabs`
+and the panes `#pane-pattern`, `#pane-mold`, `#pane-analysis`, `#pane-explorer`), `#pane-3d`, `#checks`
+and `#pane-states` (sizes); `#section-nav` (phones only); `#toast-root`; `#sources` (dialog).
+From 1180 px: controls, centre view, tube with checks and sizes. Below: one scrolling column (tube,
+checks, controls, sizes) beside the centre view. Below 760 px: that column or one centre view at a
+time (`#app[data-screen]`, from `store.view.screen`). Panes are flex/grid children that fill their
 area; a view fills its container (`width/height: 100%`) and must not set page-level styles.
+Controls follow `SCHEMA` order: the tube's size, then its fold, then the rest closed. A range control is its
+label and number on one row with the slider under it at full width, so all sliders line up.
 
 Each view module exports `mountX(container, app)` returning
 `{ update(change), resize(), setActive(active) }`:
@@ -204,7 +226,8 @@ Mount functions: `mountFlatView` (js/render/flat.js) → `#pane-pattern`;
 `mountMoldView` (js/render/moldview.js) → `#pane-mold`; `mountView3d` (js/render/view3d.js) →
 `#pane-3d`; `mountAnalysis` (js/ui/panels.js) → `#pane-analysis`; `mountExplorer`
 (js/ui/explorer.js) → `#pane-explorer`; `mountToolbar` (js/ui/toolbar.js) → `#topbar`;
-`mountControls` (js/ui/controls.js) → `#sidebar`; `mountActions` (js/ui/actions.js) → `#actions`;
+`mountControls` (js/ui/controls.js) → `#sidebar`; `mountChecks` (js/ui/checks.js) → `#checks`;
+`mountStates` (js/ui/states.js) → `#pane-states`;
 `mountSectionNav` (js/ui/sectionnav.js) → `#section-nav`.
 
 `app` object (built in `js/main.js`):
@@ -214,28 +237,27 @@ Views communicate only through `app.store` (e.g. the energy chart sets
 
 Shared CSS (defined in `css/app.css`; other CSS files use these and add only their own
 `.flat-*`, `.v3d-*`, `.an-*`, `.ex-*` classes):
-tokens `--bg --surface --surface-2 --surface-3 --line --line-strong --ink --ink-2 --ink-3
---accent --accent-ink --accent-soft --mountain --valley --cut --ok --warn --bad --ok-soft
---warn-soft --bad-soft --sheet --grid --focus --font-ui --font-mono --font-display
---radius-s --radius-m --shadow-1`; classes `.btn` (+ `.btn-primary`, `.btn-ghost`, `.btn-sm`),
-`.icon-btn`, `.seg` (segmented control: buttons with `aria-pressed`), `.tabs`/`.tab`
-(`aria-selected`), `.field` (label + control row), `.chip`, `.badge` (+ `.ok .warn .bad`),
-`.muted`, `.num` (tabular mono numbers), `.kv` (2-column key/value grid), `.empty-state`,
-`.scroll` (scrollable region), `.visually-hidden`. Dark theme: tokens redefined under
+tokens `--mat --mat-2 --mat-ink --mat-ink-2` (work surface) `--sheet --surface --surface-2
+--surface-3 --line --line-strong --ink --ink-2 --ink-3 --accent --accent-ink --accent-soft
+--mountain --valley --ok --warn --bad --warn-soft --bad-soft --chart-1 --chart-2 --chart-3 --focus
+--font-ui --radius --shadow`; classes `.btn` (+ `.btn-primary`, `.btn-ghost`), `.icon-btn`,
+`.on-mat` (anything on the work surface), `.seg` (buttons with `aria-pressed`), `.tabs`/`.tab`
+(`aria-selected`), `.pop-host`/`.popover`/`.pop-item`, `.num-box`, `.muted`, `.kv` (key/value grid),
+`.empty-state`, `.scroll`, `.visually-hidden`. Dark theme: tokens redefined under
 `@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) {…} }` and
 `:root[data-theme="dark"] {…}`; never put a colour only inside those blocks.
 
 ## 8. Visual direction
 
-Subject: a technical drawing desk for paper engineering. Workspace in cool, slightly green-grey
-neutrals; the paper sheet stays white in both themes with a faint mm grid; crease colours follow
-origami convention (mountain red solid, valley blue dashed). Accent: cutting-mat green
-(light `#2e6b4f`, dark `#5fb98f`) used sparingly for primary actions and selection.
-Type: IBM Plex Sans (UI, 13–14 px), IBM Plex Mono (all numbers/units, tabular),
-IBM Plex Sans Condensed (wordmark, section labels in small caps-like uppercase with letter-spacing).
-Dense but calm: 8 px spacing grid, 1 px hairlines, radius 6 px, no gradients, no emoji, no glows.
-Status uses chips (bistable = ok, monostable = warn, invalid = bad). Plain, specific copy
-("Snap force 3.1 N", "Folded state unreachable: twist reaches 180°").
+Simple and easy to use: every element must help to design, check or export a tube; anything else goes.
+One green runs through the page: the work surface behind the sheet and the plates (`--mat`, pale in the
+light theme, deep in the dark one), the main button and the sliders (`--accent`), and a trace of it in
+the greys of the panels. The controls on the left and the tube with its checks and sizes on the right are
+panels in one background (`--surface`), set off by a hairline; the sheet stays white in both themes. Red
+and blue mean mountain and valley folds only. Check results are green, amber or red, always with an icon
+and words. One typeface (Sofia Sans, 15 px, tabular numbers), one radius, hairlines, no
+gradients. One measure per chart. Say things once and in plain words ("Snaps between two states",
+"2.50 N to fold"), without symbols a paper folder would not know.
 
 ## 9. Done means
 

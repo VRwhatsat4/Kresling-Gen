@@ -65,12 +65,13 @@ function relaxLocal(model, H, phiC, w = 0.3) {
 
 /**
  * Stable equilibrium near (H, phi): walk downhill on the relaxed energy E*(H)
- * until it rises, then golden-section search; H stays in [0, 2 H]. contact =
- * true when the floor ends pressed flat (H = 0). step: first walking step (mm).
+ * until it rises, then golden-section search. H stays below 1.2 x the strip height (no
+ * floor is taller than its strip) or 2 H. contact = true when the floor ends pressed
+ * flat (H = 0). step: first walking step (mm).
  */
 export function findEquilibrium(model, H, phi, { step } = {}) {
   const scale = Math.max(H, 0.05 * model.R, 1e-6);
-  const Hcap = 2 * scale;
+  const Hcap = Math.max(2 * scale, 1.2 * model.h);
   let phiRun = phi;
   const Estar = (h) => { const r = relaxLocal(model, h, phiRun); phiRun = r.phi; return r.E; };
   let d = step > 0 ? step : 0.005 * scale;
@@ -116,27 +117,26 @@ export function findEquilibrium(model, H, phi, { step } = {}) {
 function stiffnessSetup(model, H, phi) {
   const L = Math.min(model.a, model.b0, model.c0);
   if (!model.epsCr) return { m: model, d: 1e-5 * model.R };
+  const { nu } = model.mat;
   const band = 0.05 * model.epsCr;
-  const e1 = peakPanelStrain(model, H, phi);
-  const e2 = minPanelStrain(model, H, phi);
-  let m = model, gap = Math.abs(e2 + model.epsCr);
-  if (gap < band) {
-    const eps = Math.max(model.epsCr, -e2) + band;
+  // the corners of makeCST: wrinkling starts where press = epsCr, the other way too at e1 = -(1 - nu) epsCr
+  const press = panelPress(model, H, phi), e1 = peakPanelStrain(model, H, phi);
+  let m = model;
+  if (Math.abs(press - model.epsCr) < band) {
+    const eps = Math.max(model.epsCr, press) + band;
     m = { ...model, epsCr: eps, cst: makeCST([model.a, model.c0, model.b0], model.mat, eps) };
-    gap = Math.abs(e2 + eps);
   }
-  gap = Math.min(gap, Math.abs(e1 + m.epsCr));
+  const gap = Math.min((1 - nu * nu) * Math.abs(press - m.epsCr), Math.abs(e1 + (1 - nu) * m.epsCr));
   return { m, d: Math.min(1e-4 * model.R, 0.1 * gap * L) };
 }
 
-/** Smallest principal Green strain of the panels in the symmetric state (H, phi). */
-function minPanelStrain(model, H, phi) {
+/** Largest compression in the panels at (H, phi) before wrinkling, as stress / E. */
+function panelPress(model, H, phi) {
   const { n, R, a } = model;
   const sb = Math.sin(phi / 2), sc = Math.sin((phi - TAU / n) / 2);
   const b = Math.sqrt(H * H + 4 * R * R * sb * sb);
   const c = Math.sqrt(H * H + 4 * R * R * sc * sc);
-  const [gxx, gyy, gxy] = model.cst.strain([a, c, b]);
-  return (gxx + gyy) / 2 - Math.hypot((gxx - gyy) / 2, gxy);
+  return -model.cst.minPrincipalStress([a, c, b]) / model.mat.E;
 }
 
 function ringHinge(model, H, phi) {

@@ -84,7 +84,10 @@ export function readDesignFile(text) {
   if (!keys.some((k) => KNOWN.has(k))) {
     return { ok: false, error: `No ${APP_NAME} design parameters found in this file.` };
   }
-  return { ok: true, params: normalizeParams(raw), ignored: keys.filter((k) => !KNOWN.has(k)), source: 'studio', notes: [] };
+  // Every file this app writes says how the shape is given; one that does not was
+  // written by hand when two heights were the default.
+  const shaped = Object.prototype.hasOwnProperty.call(raw, 'designBy') ? raw : { ...raw, designBy: 'heights' };
+  return { ok: true, params: normalizeParams(shaped), ignored: keys.filter((k) => !KNOWN.has(k)), source: 'studio', notes: [] };
 }
 
 // A Kresling-crease-Gen preset gives the sheet height of one stack unit; this

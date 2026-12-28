@@ -20,26 +20,23 @@
 // overlap. Projections are cached per camera version and viewport.
 
 import { el, fmt, clamp, fitCanvas } from '../app/util.js';
-import { cssVar, onThemeChange, PRINT } from '../ui/theme.js';
+import { cssVar, PRINT } from '../ui/theme.js';
 import { moldLayout, moldNotes } from '../core/mold.js';
 import { moldMesh } from '../export/stl.js';
-import { OrbitCamera, bindOrbitControls, keyLight, parseColor, mixRGB, rgbCss, DEG } from './camera.js';
+import { OrbitCamera, bindOrbitControls, keyLight, parseColor, rgbCss, DEG } from './camera.js';
 
 const SHADES = 48;
 const AMBIENT = 0.55;
 const SHEET_ALPHA = 0.62;
 const CREASE_DASH = [4, 3];                // px, valley creases on the sheet
-const MOLD_TABS = [['mountain', 'Mountain plate'], ['valley', 'Valley plate'], ['both', 'Both']];
+const PLASTIC = { slab: [189, 193, 191], border: [140, 146, 143] };   // plate, registration border
+const MOLD_TABS = [['both', 'Both plates'], ['mountain', 'Mountain plate'], ['valley', 'Valley plate']];
 const NOTES = {
-  mountain: 'Mountain plate: ridges up under the sheet (printed side up); lay a soft backing on top and press.',
-  valley: 'Valley plate is printed mirrored: flip it ridges-down onto the printed side, sheet on a soft backing, and press.',
-  both: 'Press each plate onto the sheet over a soft backing: mountain plate ridges up underneath; the valley plate is mirrored, flip it ridges-down onto the printed side.',
+  mountain: 'Lay the sheet on it, printed side up, cover it with something soft and press.',
+  valley: 'It is printed mirrored: lay it ridges down on the printed side, with something soft under the sheet, and press.',
+  both: 'Press one plate at a time, with something soft on the other side of the sheet.',
 };
-const LAYER_LABELS = { mountain: 'Mountain plate, ridges up', sheet: 'Sheet, printed side up', valley: 'Valley plate, flipped ridges down' };
-
-const svg = (body) => `<svg class="v3d-icon" viewBox="0 0 16 16" aria-hidden="true" focusable="false">${body}</svg>`;
-const ICON_RESET = svg('<path d="M3.4 8.6A4.7 4.7 0 1 0 5.2 4.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>'
-  + '<path d="M4.9 1.8v2.9h2.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>');
+const LAYER_LABELS = { mountain: 'Mountain plate, ridges up', sheet: 'Sheet, printed side up', valley: 'Valley plate, ridges down' };
 
 const segLength = (s) => Math.hypot(s.b[0] - s.a[0], s.b[1] - s.a[1]);
 
@@ -128,38 +125,17 @@ export function mountMoldView(container, app) {
 
   // ── DOM ──
   const tabBtns = MOLD_TABS.map(([key, label]) => el('button', {
-    type: 'button', 'aria-pressed': 'false', 'data-tab': key,
-    onclick: () => { store.setView({ moldTab: key }); syncControls(); schedule(); },
+    type: 'button', 'aria-pressed': 'false', 'data-tab': key, onclick: () => store.setView({ moldTab: key }),
   }, label));
-  const readSize = el('span', { class: 'num v3d-read-v' }, '–');
-  const readCount = el('span', { class: 'num v3d-read-v' }, '–');
-  const readLen = el('span', { class: 'num v3d-read-v' }, '–');
-  const sizeRead = el('span', { class: 'v3d-read' }, el('span', { class: 'v3d-read-k' }, 'Plate'), readSize);
-  const resetBtn = el('button', {
-    type: 'button', class: 'icon-btn v3d-reset', 'aria-label': 'Reset view', title: 'Reset view (double-click the view)',
-    html: ICON_RESET, onclick: () => { cam.reset(); schedule(); },
-  });
   const usage = el('p', { class: 'v3d-usage' });
-  const head = el('div', { class: 'v3d-head' },
-    el('div', { class: 'v3d-titlebar' },
-      el('h2', { class: 'v3d-title' }, 'Press molds'),
-      el('div', { class: 'v3d-readouts' },
-        sizeRead,
-        el('span', { class: 'v3d-read', title: 'Ridges on the plate(s) shown' }, el('span', { class: 'v3d-read-k' }, 'Ridges'), readCount),
-        el('span', { class: 'v3d-read', title: 'Total ridge length on the plate(s) shown' }, el('span', { class: 'v3d-read-k' }, 'Ridge length'), readLen))),
-    el('div', { class: 'v3d-toolbar' },
-      el('div', { class: 'seg v3d-seg', role: 'group', 'aria-label': 'Plate' }, tabBtns),
-      resetBtn),
-    usage);
   const canvas = el('canvas', {
     class: 'v3d-canvas', tabindex: 0, role: 'img',
-    'aria-label': 'Press-mold plates in 3-D. Drag or use the arrow keys to orbit, scroll or press + and - to zoom, double-click or press 0 to reset.',
+    'aria-label': 'Press-mold plates in 3-D. Drag or use the arrow keys to turn them, scroll or press + and - to zoom, double-click or press 0 to reset.',
   });
-  const hint = el('p', { class: 'v3d-hint', 'aria-hidden': 'true' }, 'Drag to orbit · Shift-drag to pan · Scroll to zoom · Double-click to reset');
-  const empty = el('div', { class: 'empty-state v3d-empty', role: 'status', hidden: true });
-  const stage = el('div', { class: 'v3d-stage' }, canvas, hint, empty);
-  const root = el('div', { class: 'v3d v3d-mold' }, head, stage);
-  container.append(root);
+  const emptyText = el('p', {});
+  const empty = el('div', { class: 'empty-state v3d-empty', role: 'status', hidden: true }, el('strong', {}, 'No plates to show'), emptyText);
+  const head = el('div', { class: 'v3d-head' }, el('div', { class: 'seg', role: 'group', 'aria-label': 'Plate' }, tabBtns), usage);
+  container.append(el('div', { class: 'v3d on-mat' }, head, el('div', { class: 'v3d-stage' }, canvas, empty)));
 
   // ── state ──
   const cam = new OrbitCamera({ yaw: -118 * DEG, pitch: 38 * DEG, fov: 28 * DEG, minPitch: -85 * DEG, maxPitch: 89 * DEG });
@@ -168,7 +144,7 @@ export function mountMoldView(container, app) {
   let scene = null;
   let sceneKey = null;      // { params, tab } the scene was built for
   let message = null;       // why there is no scene
-  let notes = [];           // moldNotes() of the current layout
+  let notes = [];           // plate size, then moldNotes() of the current layout
   let proj = null;
   let colors = null;
 
@@ -186,8 +162,7 @@ export function mountMoldView(container, app) {
   function syncControls() {
     const tab = currentTab();
     for (const b of tabBtns) b.setAttribute('aria-pressed', String(b.dataset.tab === tab));
-    // how to use the plate(s), then what differs from the controls (print scale, clamped ridges)
-    usage.replaceChildren(NOTES[tab], ...(notes.length ? [' ', el('strong', {}, notes.join(' '))] : []));
+    usage.textContent = [NOTES[tab], ...notes].join(' ');
   }
 
   // ── scene (rebuilt when params or the tab change) ──
@@ -208,58 +183,34 @@ export function mountMoldView(container, app) {
       try {
         layout = moldLayout(pattern, params);
         scene = moldScene(layout, tab, pattern);
-        notes = moldNotes(layout);
+        notes = [`Each plate is ${fmt(scene.w, 0)} × ${fmt(scene.h, 0)} mm.`, ...moldNotes(layout)];
       } catch (e) {
         message = (e && e.message) || 'The mold plates could not be built for this design.';
       }
     }
     empty.hidden = !message;
-    empty.textContent = message || '';
-    hint.hidden = !!message;
+    emptyText.textContent = message || '';
+    head.hidden = !!message;
     syncControls();
-    if (!scene) {
-      readSize.textContent = '–'; readCount.textContent = '–'; readLen.textContent = '–';
-      return;
-    }
-    cam.fit(scene.center, scene.radius);
-    const st = scene.stats;
-    readSize.textContent = `${fmt(scene.w, 1)} × ${fmt(scene.h, 1)} mm`;
-    sizeRead.title = `Plate ${fmt(params.moldBase, 1)} mm thick, ridges ${fmt(params.ridgeH, 1)} mm high and ${fmt(layout.ridgeW, 2)} mm wide, `
-      + `border ${fmt(layout.borderH, 1)} mm high along the sheet outline`;
-    const count = tab === 'both' ? st.mountain.count + st.valley.count : st[tab].count;
-    readCount.textContent = tab === 'both' ? `${count} (${st.mountain.count} M + ${st.valley.count} V)` : String(count);
-    readLen.textContent = fmt(tab === 'both' ? st.mountain.length + st.valley.length : st[tab].length, 0, 'mm');
+    if (scene) cam.fit(scene.center, scene.radius);
   }
 
-  function themeColors() {
+  function paints() {
     if (colors) return colors;
-    const sheet = parseColor(cssVar('--sheet'), parseColor(PRINT.paper));
-    const ink3 = parseColor(cssVar('--ink-3'), parseColor(PRINT.textMuted));
-    const bases = {
-      slab: mixRGB(sheet, ink3, 0.42),                       // printed plastic, same in both themes
-      border: mixRGB(sheet, ink3, 0.68),                     // registration border: darker plastic
-      mountain: parseColor(cssVar('--mountain'), parseColor(PRINT.mountain)),
-      valley: parseColor(cssVar('--valley'), parseColor(PRINT.valley)),
-    };
+    const bases = { ...PLASTIC, mountain: parseColor(PRINT.mountain), valley: parseColor(PRINT.valley) };
     const fills = {}, lines = {};
     for (const [role, rgb] of Object.entries(bases)) {
       fills[role] = Array.from({ length: SHADES }, (_, i) => rgbCss(rgb, AMBIENT + (1 - AMBIENT) * (i / (SHADES - 1))));
       lines[role] = rgbCss(rgb, 0.55, 0.9);
     }
-    colors = {
-      fills, lines,
-      paper: rgbCss(parseColor(PRINT.paper), 1, SHEET_ALPHA),
-      label: cssVar('--ink-2') || PRINT.textMuted,
-      font: cssVar('--font-ui') || 'sans-serif',
-    };
+    colors = { fills, lines, paper: rgbCss(parseColor(PRINT.paper), 1, SHEET_ALPHA) };
     return colors;
   }
 
   // ── projection: painter-ordered draw list, cached per camera version ──
   function ensureProjection() {
-    const C = themeColors();
-    if (proj && proj.scene === scene && proj.cam === cam.version && proj.colors === C) return;
-    const S = scene, F = cam.frame(), E = F.eye, L = keyLight(F);
+    if (proj && proj.scene === scene && proj.cam === cam.version) return;
+    const C = paints(), S = scene, F = cam.frame(), E = F.eye, L = keyLight(F);
     const P = proj && proj.scene === S ? proj.P : new Float64Array(S.pos.length);
     cam.projectAll(S.pos, P);
     const depth = new Float64Array(S.solids.length);
@@ -305,7 +256,7 @@ export function mountMoldView(container, app) {
         labels.push({ text: LAYER_LABELS[g.role], x: best[0] + 10, y: best[1] });
       }
     }
-    proj = { scene: S, cam: cam.version, colors: C, P, ops, labels };
+    proj = { scene: S, cam: cam.version, P, ops, labels };
   }
 
   function render() {
@@ -321,7 +272,7 @@ export function mountMoldView(container, app) {
   }
 
   function draw(ctx, w) {
-    const S = scene, { P, ops } = proj, C = colors;
+    const S = scene, { P, ops } = proj;
     ctx.lineJoin = 'round';
     ctx.lineWidth = 1;
     for (const op of ops) {
@@ -339,8 +290,8 @@ export function mountMoldView(container, app) {
       if (op.line) strokeBoundary(ctx, op.tris, op.line);
     }
     if (proj.labels.length) {
-      ctx.font = `11px ${C.font}`;
-      ctx.fillStyle = C.label;
+      ctx.font = `14px ${cssVar('--font-ui') || 'sans-serif'}`;
+      ctx.fillStyle = cssVar('--mat-ink') || PRINT.paper;
       ctx.textBaseline = 'middle';
       ctx.textAlign = 'left';
       for (const lb of proj.labels) if (lb.x + ctx.measureText(lb.text).width <= w - 4) ctx.fillText(lb.text, lb.x, lb.y);
@@ -413,14 +364,12 @@ export function mountMoldView(container, app) {
   }
 
   // ── wiring ──
-  onThemeChange(() => { colors = null; schedule(); });
-  if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(stage);
+  if (typeof ResizeObserver === 'function') new ResizeObserver(() => schedule()).observe(canvas);
   syncControls();
   schedule();
 
   return {
     update(change = {}) {
-      if (change.kind === 'theme') colors = null;
       if (change.kind === 'view') {
         const keys = Array.isArray(change.keys) ? change.keys : ['*'];
         if (!keys.includes('*') && !keys.includes('moldTab')) return;   // other view keys do not affect molds

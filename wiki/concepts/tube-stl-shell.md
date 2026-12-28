@@ -4,7 +4,7 @@ title: "Tube STL shell"
 tags: [fabrication, code]
 sources: [round-end-rings-session-2026-12-23, kresling-studio-architecture]
 created: 2026-12-23
-updated: 2026-12-23
+updated: 2026-12-25
 ---
 
 # Tube STL shell
@@ -29,3 +29,9 @@ The [[round-end-rings]] do not use the fit. Their inner surface is exact: a cyli
 ## Status
 
 Tests confirm watertight meshes for every preset. No file has been checked in a slicer or printed.
+
+## Thin walls on low floors
+
+On low floors the folds are too close together for a full wall: diameter 100 mm, floors 5 mm high, wall 0.8 mm gives 0.28 mm at the thinnest place. `tubeNotes` says so on export and in the pack README when the thinnest place is below 0.75 × the wall. Every preset keeps 0.89 × or more.
+
+The deployed STL has the twist of the paper pattern. The relaxed twist of the energy model can differ from it when creases are stiff (13° for a 1 mm sheet with 0.2 mm hinges), so `foldStates` fades that difference in between the two ends of the fold.

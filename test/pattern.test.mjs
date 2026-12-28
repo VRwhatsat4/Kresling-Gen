@@ -6,7 +6,8 @@ import { DEFAULTS, PRESETS, SCHEMA, normalizeParams, migrateParams } from '../js
 import { creaseLengths } from '../js/core/kresling.js';
 import { test, near, ok, eq, run } from './harness.mjs';
 
-const P = (over = {}) => normalizeParams({ ...DEFAULTS, ...migrateParams(over) });   // `ext`: both end rings
+// a design that names its deployed height is given by the two floor heights; `ext`: both end rings
+const P = (over = {}) => normalizeParams({ ...DEFAULTS, ...('H0' in over ? { designBy: 'heights' } : {}), ...migrateParams(over) });
 
 function segsIntersect(p1, p2, p3, p4) {
   const d = (a, b, c) => (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
@@ -37,8 +38,8 @@ function inside(pt, poly) {
   return c;
 }
 
-test('default design is bistable with the requested heights', () => {
-  const d = computeDesign(P());
+test('the default tube by two heights is bistable with the requested heights', () => {
+  const d = computeDesign(P({ H0: 24, H1: 8 }));
   eq(d.status, 'bistable');
   near(d.states.deployed.H, 24, 1e-6); near(d.states.folded.H, 8, 1e-6);
   eq(d.folds.ring, 'mountain'); eq(d.folds.short, 'mountain'); eq(d.folds.long, 'valley');
@@ -225,6 +226,62 @@ test('flat mode and heights mode describe the same pattern after conversion', ()
   near(d1.states.deployed.H, 24, 0.05); near(d1.states.folded.H, 8, 0.1);
 });
 
+test('the default design is given by its crease angle; the deployed height follows', () => {
+  eq(DEFAULTS.designBy, 'angle');
+  const d = computeDesign(P());
+  eq(d.status, 'bistable');
+  near(d.strip.angleDeg, DEFAULTS.angle, 1e-9, 'crease angle');
+  near(d.states.folded.H, DEFAULTS.H1, 1e-6, 'folded height');
+  near(d.states.deployed.H, 24, 0.05, 'the same tube as before');
+  const e = computeDesign(P({ angle: 100 }));
+  near(e.strip.angleDeg, 100, 1e-9); near(e.states.folded.H, DEFAULTS.H1, 1e-6, 'folded height is kept');
+  ok(e.states.deployed.H > d.states.deployed.H + 5, `deployed height follows: ${e.states.deployed.H}`);
+});
+
+test('a crease angle that cannot fold and snap says which angles can', () => {
+  for (const angle of [80, 90, 118, 150]) {
+    const d = computeDesign(P({ angle }));
+    eq(d.status, 'invalid', `${angle}: `);
+    ok(/between 90° and 117\.\d°/.test(d.errors[0]), d.errors[0]);
+  }
+});
+
+test('changing how a design is given keeps the tube, for every pair of modes', () => {
+  const tubes = Object.entries(PRESETS).filter(([key]) => key !== 'antiprism');
+  for (const [key, pr] of [...tubes, ['left', { params: { chir: -1 } }], ['tall', { params: { dia: 60, angle: 95 } }]]) {
+    const start = P(pr.params), a = computeDesign(start);
+    eq(a.status, 'bistable', `${key}: `);
+    for (const via of ['angle', 'heights', 'flat']) {
+      for (const to of ['angle', 'heights', 'flat']) {
+        let p = start;
+        for (const mode of [via, to]) if (mode !== p.designBy) p = normalizeParams({ ...p, ...convertMode(p, mode) });
+        const b = computeDesign(p), tag = `${key} ${start.designBy} > ${via} > ${to}`;
+        eq(b.status, 'bistable', `${tag}: `);
+        near(b.states.deployed.H, a.states.deployed.H, 1e-3, `${tag} deployed`);
+        near(b.states.folded.H, a.states.folded.H, 1e-2, `${tag} folded`);
+        eq(b.chirEff, a.chirEff, `${tag} hand: `);
+      }
+    }
+  }
+});
+
+test('the presets keep the tubes they had when given by two heights', () => {
+  const heights = { classic6: [24, 8], flatfold6: [26, 0], tower8: [20, 6], compact5: [16, 5], disc12: [14, 3], kapton: [18, 7] };
+  for (const [key, [H0, H1]] of Object.entries(heights)) {
+    const d = computeDesign(P(PRESETS[key].params));
+    eq(PRESETS[key].params.designBy, 'angle', `${key}: `);
+    near(d.states.deployed.H, H0, 0.1, `${key} deployed`); near(d.states.folded.H, H1, 1e-4, `${key} folded`);
+  }
+});
+
+test('the bistable window holds the design it is shown for, however narrow', () => {
+  const p = P(PRESETS.disc12.params), flat = normalizeParams({ ...p, ...convertMode(p, 'flat') });
+  const w = bistableAngleWindow(flat.n, flat.dia / 2, flat.hFlat);
+  ok(w && w.lo <= flat.angle && flat.angle <= w.hi, `${flat.angle} in ${JSON.stringify(w)}`);
+  const anti = bistableAngleWindow(6, 20, 30);          // the monostable preset's strip
+  ok(anti.lo >= 90, `the window of the hand that is set, not of its mirror image: ${JSON.stringify(anti)}`);
+});
+
 test('antiprism preset is monostable, bistable window exists for default strip', () => {
   const d = computeDesign(P(PRESETS.antiprism.params));
   eq(d.status, 'monostable'); eq(d.regime, 'antiprism');
@@ -280,6 +337,22 @@ test('invalid inputs give errors, not crashes', () => {
   eq(computeDesign(P({ H0: 10, H1: 12 })).status, 'invalid');
   eq(computeDesign(P({ H0: 120, H1: 1, dia: 20 })).status, 'invalid');
   eq(buildPattern(computeDesign(P({ H0: 10, H1: 12 }))), null);
+});
+
+test('no fold lies on the cut line, also at exactly 90 degrees', () => {
+  for (const over of [{}, { extcols: 0, seamAuto: false, seamL: 0, seamR: 0 }, { chir: -1 }]) {
+    const pat = buildPattern(computeDesign(P({ designBy: 'flat', hFlat: 30, angle: 90, ...over })));
+    const xs = pat.outline.map((q) => q[0]), sides = [Math.min(...xs), Math.max(...xs)];
+    const on = pat.segments.filter((s) => s.kind !== 'cut' && sides.some((x) => Math.abs(s.a[0] - x) < 1e-6 && Math.abs(s.b[0] - x) < 1e-6));
+    eq(on.length, 0, `${JSON.stringify(over)}: folds on the edge`);
+  }
+});
+
+test('values that are not numbers or words are read as missing, not as a crash', () => {
+  for (const bad of [{ toString: null }, { a: 1 }, [], [[]], Object.create(null)]) {
+    const p = normalizeParams({ n: bad, material: bad, seamAuto: bad, dia: 55 });
+    eq(p.n, DEFAULTS.n); eq(p.material, DEFAULTS.material); eq(p.seamAuto, DEFAULTS.seamAuto); eq(p.dia, 55);
+  }
 });
 
 await run();

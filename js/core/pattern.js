@@ -68,6 +68,8 @@ export function buildPattern(design) {
     for (const [lo, hi, tab] of parts) {
       const c = clipConvex(A, B, [[lo, 0], [hi, 0], [hi, top], [lo, top]]);
       if (!c) continue;
+      // at exactly 90 degrees the short creases run along the sides of the sheet: a cut, not a fold
+      if ([x0, x1].some((x) => Math.abs(c[0][0] - x) < EPS && Math.abs(c[1][0] - x) < EPS)) continue;
       const len = Math.hypot(c[1][0] - c[0][0], c[1][1] - c[0][1]);
       if (len < MIN_PIECE) continue;
       const sg = { a: c[0], b: c[1], kind, family, tab, floor: null, len, ...extra };

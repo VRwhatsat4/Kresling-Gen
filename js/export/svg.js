@@ -33,7 +33,7 @@
 // Invalid designs throw an Error carrying design.errors[0].
 
 import { PRINT, DASH } from '../ui/theme.js';
-import { infoLines, legendFor, SCALE_BAR_MM } from '../core/info.js';
+import { infoLines, legendFor, legendMargin, barIn, INFO_PAD } from '../core/info.js';
 import { INFO_H, TILE_OVERLAP } from '../core/layout.js';
 
 const CREASE_W = 0.25;        // stroke widths, mm at 100 %
@@ -59,7 +59,6 @@ const BAR_LABEL_SIZE = 2.2;
 const TILE_LABEL_SIZE = 2.6;
 const LEAD = 1.32;            // line advance / font size
 const ASC = 0.74;             // line top to baseline / font size
-const PAD = 2.5;              // inside the info frame
 const FIT_STEPS = [1, 0.92, 0.84, 0.76, 0.68, 0.6];
 
 /** Which exported layer a pattern segment belongs to. */
@@ -141,7 +140,7 @@ export function infoScene(design, pattern, layout) {
   checkInput(design, pattern, layout);
   const lines = infoLines(design, pattern, layout);
   const { page, scale } = layout;
-  const m = Math.max(layout.margin, 8);                  // keep clear of the printer's own margin
+  const m = legendMargin(layout);
   const outline = `${trim(pattern.width * scale)} × ${trim(pattern.height * scale)} mm`;
   const more = [{ kind: 'data', text: `Sheet outline as printed: ${outline}.` }];
   if (!layout.fits) {
@@ -394,7 +393,7 @@ function clipToRect(x1, y1, x2, y2, r) {
 
 // Info box: text lines, legend swatches and the scale bar, shrunk to fit the box.
 function infoItems(R, lines, legend, scale, styles) {
-  const box = { x: R.x + PAD, y: R.y + PAD, w: R.w - 2 * PAD, h: R.h - 2 * PAD };
+  const box = { x: R.x + INFO_PAD, y: R.y + INFO_PAD, w: R.w - 2 * INFO_PAD, h: R.h - 2 * INFO_PAD };
   const frame = { type: 'rect', x: R.x, y: R.y, w: R.w, h: R.h, stroke: PRINT.tab, width: MARK_W };
   if (box.w < 20 || box.h < 4) return [frame];
   let res = null;
@@ -405,7 +404,7 @@ function infoItems(R, lines, legend, scale, styles) {
   const limit = box.y + box.h + 0.5;
   const kept = res.placed.filter((p) => p.bottom <= limit);
   const used = Math.max(0, ...kept.map((p) => p.bottom)) - box.y;
-  frame.h = Math.min(R.h, Math.max(used, 0) + 2 * PAD);
+  frame.h = Math.min(R.h, Math.max(used, 0) + 2 * INFO_PAD);
   return [frame, ...kept.map((p) => p.item)];
 }
 
@@ -416,19 +415,13 @@ function composeInfo(box, lines, legend, scale, styles, f) {
   const swatch = Math.min(20, Math.max(8, 12.32 * scale));   // about two dash-dot periods
   const labelW = Math.max(...legend.map((e) => textWidth(e.label, legendSize)));
   const cellW = swatch + 1.5 + labelW + 3.5;
-  // scale bar: SCALE_BAR_MM of pattern, shortened in 10 mm steps only if the column is too narrow
-  const barFor = (avail) => {
-    let mm = SCALE_BAR_MM;
-    if (mm * scale > avail) mm = Math.max(10, Math.floor(avail / scale / 10) * 10);
-    const label = `${trim(mm * scale)} mm`;
-    return { mm, len: mm * scale, label, w: Math.max(mm * scale, textWidth(label, labelSize)) };
-  };
-  let bar = barFor(Infinity);
+  const bar = barIn(box.w + 2 * INFO_PAD, scale);
+  bar.label = `${trim(bar.len)} mm`;
+  bar.w = Math.max(bar.len, textWidth(bar.label, labelSize));
   const legend2 = 2 * cellW - 3.5;
   const gW = Math.max(legend2, bar.w);
   const two = box.w >= 120 && gW <= 0.55 * box.w;      // text left, legend + bar right
   const textW = two ? box.w - gW - 5 : box.w;
-  if (!two) bar = barFor(box.w);
   const cols = two ? 2 : Math.max(1, Math.min(legend.length, Math.floor((box.w + 3.5) / cellW)));
 
   let y = box.y;

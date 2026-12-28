@@ -1,7 +1,7 @@
 // Checks of the exact rigid-panel geometry in js/core/kresling.js.
 import {
   chord, creaseLengths, stripFromState, stripFromHeights, stripFromFlat, flatAngle,
-  rigidStates, ringVertex, foldAngle, TAU,
+  rigidStates, ringVertex, foldAngle, TAU, stripFromAngle, angleWindow, flatAngleWindow, foldedHeightLimit,
 } from '../js/core/kresling.js';
 import { test, near, ok, run } from './harness.mjs';
 
@@ -69,6 +69,69 @@ test('fold signs in the classic regime: rings and short diagonals mountain, long
   ok(fc > 0, `short diagonal mountain (${fc})`);
   ok(fb < 0, `long diagonal valley (${fb})`);
   ok(fr > 0, `ring edge mountain (${fr})`);
+});
+
+test('design by crease angle gives back that angle and that folded height', () => {
+  for (const n of [3, 4, 6, 9, 20]) {
+    for (const R of [5, 20, 125]) {
+      for (const H1 of [0, 0.3 * R, 2 * R]) {
+        const w = angleWindow(n, R, H1);
+        for (const u of [0.001, 0.2, 0.5, 0.8, 0.999]) {
+          const g = w.lo + (w.hi - w.lo) * u, tag = `n=${n} R=${R} H1=${H1} u=${u}`;
+          const st = stripFromAngle(n, R, g, H1);
+          ok(st, `${tag}: strip exists`);
+          near(flatAngle(st.a, st.s, st.h), g, 1e-9, `${tag}: angle`);
+          const [dep, fol] = rigidStates(n, R, st.s, st.h).states;
+          ok(dep.ok && fol.ok, `${tag}: both states reachable`);
+          near(fol.H, H1, 1e-5 * R, `${tag}: folded height`);
+          near(dep.H, st.H0, 1e-6 * R, `${tag}: deployed height`);
+          ok(dep.H > fol.H, `${tag}: the two states differ`);
+        }
+      }
+    }
+  }
+});
+
+test('a larger crease angle always means a lower deployed floor', () => {
+  let last = Infinity;
+  for (let g = 90.5; g < 117.5; g += 0.5) {
+    const { H0 } = stripFromAngle(6, 20, deg(g), 8);
+    ok(H0 < last, `${g} deg: ${H0} is not below ${last}`);
+    last = H0;
+  }
+});
+
+test('the crease angle window: 90 deg up to 135 - 90/n for a tube that folds flat, nothing outside', () => {
+  for (const n of [3, 6, 8, 20]) {
+    const w = angleWindow(n, 20, 0);
+    near(w.lo, deg(90), 1e-12); near(w.hi, deg(135 - 90 / n), 1e-12, `n=${n}`);
+    for (const g of [w.lo - 1e-6, w.lo, w.hi, w.hi + 1e-6]) ok(stripFromAngle(n, 20, g, 0) === null, `n=${n}: ${g} is outside`);
+  }
+  ok(angleWindow(6, 20, 8).hi < angleWindow(6, 20, 0).hi, 'a taller folded floor narrows it');
+});
+
+test('the largest folded height at a crease angle is where that angle leaves the window', () => {
+  for (const g of [95, 108.3, 119]) {
+    const max = foldedHeightLimit(6, 20, deg(g));
+    near(angleWindow(6, 20, max).hi, deg(g), 1e-9, `${g} deg`);
+  }
+  ok(foldedHeightLimit(6, 20, deg(121)) === null, 'no folded height works past the window');
+});
+
+test('the flat-sheet window is exact: both states exist just inside it and not just outside', () => {
+  const both = (n, R, h, g) => {
+    const st = stripFromFlat(n, R, h, g);
+    const rs = rigidStates(n, R, st.s, h).states;
+    return rs.length === 2 && rs.every((x) => x.ok);
+  };
+  for (const [n, R, h] of [[6, 20, 26], [6, 20, 30], [8, 22, 25.5], [12, 45, 44.64], [3, 30, 40], [20, 10, 25]]) {
+    const w = flatAngleWindow(n, R, h), tag = `n=${n} R=${R} h=${h}`;
+    ok(w && w.hi > w.lo && w.lo >= deg(90), `${tag}: window above 90 deg`);
+    const d = (w.hi - w.lo) * 1e-3;
+    ok(both(n, R, h, w.lo + d) && both(n, R, h, w.hi - d), `${tag}: inside`);
+    ok(!both(n, R, h, w.lo - d) && !both(n, R, h, w.hi + d), `${tag}: outside`);
+  }
+  ok(flatAngleWindow(6, 20, 17) === null, 'a strip shorter than the apothem never has two states');
 });
 
 await run();

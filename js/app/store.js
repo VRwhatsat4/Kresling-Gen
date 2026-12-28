@@ -17,7 +17,8 @@ import { storage, debounce } from './util.js';
 export const STORAGE_KEY = 'kresling-studio:v1';
 
 export const VIEW_DEFAULTS = Object.freeze({
-  centerTab: 'pattern',     // 'pattern' | 'mold' | 'explorer'
+  screen: 'design',         // phones show one at a time: 'design' (tube and controls) | 'center'
+  centerTab: 'pattern',     // 'pattern' | 'mold' | 'analysis' | 'explorer'
   rightTab: 'energy',       // 'energy' | 'stiffness' | 'modal' | 'buckling'
   moldTab: 'both',          // 'mountain' | 'valley' | 'both'
   compress: 0,              // 0 = deployed .. 1 = folded (3-D view)
@@ -100,7 +101,7 @@ export function createStore(initial) {
       return apply(next, opts.record !== false, keys.length === 1 ? keys[0] : null);
     },
 
-    /** Replace all params (preset load, import, reset). */
+    /** Replace all params (preset load, import, reset). False when nothing changed. */
     load(newParams) {
       return apply(normalizeParams({ ...DEFAULTS, ...migrateParams(newParams) }), true, null);
     },
@@ -111,7 +112,9 @@ export function createStore(initial) {
       const keys = Object.keys(partial).filter((k) => partial[k] !== view[k]);
       if (!keys.length) return;
       view = { ...view, ...partial };
-      persist();
+      // the running animation moves the fold every frame: that alone must not keep
+      // putting off the save (its last position is saved when it stops)
+      if (!(view.animating && keys.length === 1 && keys[0] === 'compress')) persist();
       emit('view', keys);
     },
 

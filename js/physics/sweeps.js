@@ -13,7 +13,7 @@
 //       kAxial[] (N/mm), barrier[] (mJ per floor | null), snap[] (N | null),
 //       bistable[], current (µm) }                                          memoised
 
-import { energyAnalysisWith, floorModel, invalidResult, memoByParams } from './analysis.js';
+import { energyAnalysisWith, floorModel, invalidResult, memoByParams, QUICK } from './analysis.js';
 import { findEquilibrium, symmetricStiffness } from './modal.js';
 import { hingeStiffness } from './mechanics.js';
 
@@ -45,7 +45,7 @@ export const thicknessSweep = memoByParams((design, opts = {}) => {
     for (let i = 0; i < samples; i++) {
       const tUm = lo * Math.pow(hi / lo, i / (samples - 1));
       const d = withThickness(design, tUm);
-      const en = energyAnalysisWith(d, { samples: 81, scan: 36 });
+      const en = energyAnalysisWith(d, QUICK);
       t.push(tUm);
       kappa.push(d.material.kappa);
       kAxial.push(axialStiffness(d));

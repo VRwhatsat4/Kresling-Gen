@@ -1,25 +1,25 @@
-// Export bar and the export pipeline.
+// The export pipeline behind the Export menu (js/ui/exportmenu.js).
 //
 //   makeExporter(app) -> exportAs(format) -> Promise<result | null>
 //       format: 'svg' | 'pdf' | 'png' | 'dxf' | 'stl-tube' | 'stl-molds' | 'json' | 'pack'
 //       Builds the files for the current design and saves them through app.save
 //       (several files go into one .zip).
 //   fitToPage(app) -> sets params.scale so the pattern fits one page
-//   mountActions(container, app) -> { update(change), resize(), setActive() }
 //   assemblyNotes(design, pattern, layout) -> README text for the fabrication pack
 
-import { el, fileStem, fmt } from '../app/util.js';
+import { fileStem, fmt } from '../app/util.js';
 import { autoFitPercent, layoutPattern } from '../core/layout.js';
 import { moldLayout, moldNotes } from '../core/mold.js';
+import { scaleBar } from '../core/info.js';
 import { APP_NAME, APP_VERSION } from '../core/params.js';
 import { patternSVG, sceneSVG, infoScene, needsInfoPage } from '../export/svg.js';
 import { patternPDF } from '../export/pdf.js';
 import { patternPNG, scenePNG } from '../export/png.js';
 import { patternDXF } from '../export/dxf.js';
 import { designFile } from '../export/json.js';
-import { tubeSTL, moldSTL } from '../export/stl.js';
+import { tubeMesh, tubeNotes, binarySTL, moldSTL } from '../export/stl.js';
 import { zipFiles } from '../export/zip.js';
-import { phiAtHeightFn, energyAnalysis } from '../physics/analysis.js';
+import { energyAnalysis } from '../physics/analysis.js';
 
 const f1 = (x) => fmt(x, 1);
 const f2 = (x) => fmt(x, 2);
@@ -97,6 +97,7 @@ export function assemblyNotes(design, pattern, layout) {
   const floors = p.stack > 1 ? `${p.floors * p.stack} floors (${p.stack} x ${p.floors}) on one sheet` : `${p.floors} floors`;
   const legendPage = needsInfoPage(layout);
   const ml = moldLayout(pattern, p);
+  const tube = tubeMesh(design);
   const lines = [
     `Kresling tube: n = ${design.n}, diameter ${f1(design.D)} mm, ${floors}, ${hand}`,
     `Made with ${APP_NAME} ${APP_VERSION}`,
@@ -104,17 +105,18 @@ export function assemblyNotes(design, pattern, layout) {
     'FILES',
     ...fileRow(`pattern.pdf, ${svgList(layout)}`, `crease pattern${scaled ? ` at ${pct}` : ''}, the whole tube on one sheet`),
     `  pattern.dxf                             the same sheet for cutters and CAD, in mm${scaled ? ` at ${pct}` : ''}`,
-    '  tube.stl                                the tube in its deployed state, wall ' + String(+p.wall.toFixed(2)) + ' mm'
+    '  tube.stl                                the tube in its deployed state, wall ' + String(+tube.wall.toFixed(2)) + ' mm'
       + (p.ringBottom > 0 || p.ringTop > 0 ? `, with its ${ringWords(p.ringBottom, p.ringTop)}` : '') + (scaled ? ' (design size, not scaled)' : ''),
     `  mold-mountain.stl, mold-valley.stl      embossing plates for pre-creasing${scaled ? `, made for the sheet at ${pct}` : ''}`,
     '  design.json                             open in Kresling Studio to keep editing',
     '',
     'PRINT',
-    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(50 * layout.scale)} mm.`,
+    `  Print at 100% (actual size), no "fit to page"${scaled ? `: the files are already drawn at ${pct}` : ''}. The scale bar must measure ${f1(scaleBar(layout).len)} mm.`,
     layout.fits ? `  One ${layout.page.name} page, ${layout.page.orient}.`
       : `  ${layout.tiles.length} ${layout.page.name} pages: trim the overlap strips and tape the pages so the alignment crosses meet.`,
     legendPage ? '  The last page of the PDF has the legend and the scale bar.' : '',
     ...(design.notes || []).map((n) => `  Note: ${n}`),
+    ...tubeNotes(tube).map((n) => `  Tube: ${n}`),
     ...moldNotes(ml).filter((n) => !/^Sized for/.test(n)).map((n) => `  Molds: ${n}`),
     '',
     'FOLD',
@@ -162,6 +164,13 @@ export function makeExporter(app) {
     return files;
   }
 
+  function tube(c, name) {
+    const mesh = tubeMesh(c.design);
+    const notes = tubeNotes(mesh);
+    if (notes.length) app.toast(`Tube STL: ${notes.join(' ')}`, 'warn');
+    return { name, data: binarySTL(mesh, mesh.header) };
+  }
+
   function molds(c, prefix) {
     const ml = moldLayout(c.pattern, c.params);
     const notes = moldNotes(ml);
@@ -179,13 +188,13 @@ export function makeExporter(app) {
       case 'png': return pngFiles(c, stem);
       case 'dxf': return [{ name: `${stem}.dxf`, data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) }];
       case 'json': return [{ name: `${stem}.json`, data: designFile(c.params) }];
-      case 'stl-tube': return [{ name: `${stem}_tube.stl`, data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) }];
+      case 'stl-tube': return [tube(c, `${stem}_tube.stl`)];
       case 'stl-molds': return molds(c, `${stem}_`);
       case 'pack': return [
         ...svgFiles(c, 'pattern'),
         { name: 'pattern.pdf', data: patternPDF(c.design, c.pattern, c.layout) },
         { name: 'pattern.dxf', data: patternDXF(c.design, c.pattern, { scale: c.layout.scale }) },
-        { name: 'tube.stl', data: tubeSTL(c.design, { compress: 0, phiOfH: phiAtHeightFn(c.design) }) },
+        tube(c, 'tube.stl'),
         ...molds(c, ''),
         { name: 'design.json', data: designFile(c.params) },
         { name: 'README.txt', data: assemblyNotes(c.design, c.pattern, c.layout) },
@@ -233,107 +242,7 @@ export function fitToPage(app) {
   }
   if (pct === p.scale) { app.toast(`Already at the largest scale that fits: ${pct}%.`, 'info'); return; }
   store.setParams({ scale: pct });
-  app.toast(pct < 100 ? `Scaled to ${pct}% to fit one page. The folded tube shrinks by the same factor.` : `Scaled to ${pct}%.`, pct < 100 ? 'warn' : 'ok');
-}
-
-const ICON = {
-  down: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 2.5v8M4.5 7 8 10.5 11.5 7M3 13.5h10"/></svg>',
-  fit: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/></svg>',
-  reset: '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.6M3 2.5v3h3"/></svg>',
-};
-
-export function mountActions(container, app) {
-  const { store } = app;
-  container.replaceChildren();
-
-  const busy = async (btn, fn) => {
-    if (btn.getAttribute('aria-busy') === 'true') return;
-    btn.setAttribute('aria-busy', 'true');
-    btn.disabled = true;
-    try { await fn(); } finally { btn.removeAttribute('aria-busy'); btn.disabled = false; }
-  };
-  const exportBtn = (label, format, title, primary = false) => {
-    const b = el('button', { type: 'button', class: `btn btn-sm${primary ? ' btn-primary' : ''}`, title });
-    b.innerHTML = ICON.down;
-    b.append(document.createTextNode(label));
-    b.addEventListener('click', () => busy(b, () => app.exportAs(format)));
-    return b;
-  };
-
-  const pattern = el('div', { class: 'act-group', role: 'group', 'aria-label': 'Save the pattern' },
-    el('span', { class: 'act-label section-label', text: 'Pattern' }),
-    exportBtn('PDF', 'pdf', 'Vector PDF for printing (tiles across pages when needed)', true),
-    exportBtn('SVG', 'svg', 'SVG with mountain, valley, end-ring, cut and seam-strip layers'),
-    exportBtn('PNG', 'png', 'PNG at 300 dpi (with a legend PNG when the sheet fills its page)'),
-    exportBtn('DXF', 'dxf', 'DXF (R12, mm) for cutters and CAD, at the print scale'),
-  );
-  const tubeBtn = exportBtn('Tube STL', 'stl-tube', 'The deployed tube as a printable solid');
-  const fab = el('div', { class: 'act-group', role: 'group', 'aria-label': 'Save 3-D models' },
-    el('span', { class: 'act-label section-label', text: '3-D' }),
-    tubeBtn,
-    exportBtn('Mold STL', 'stl-molds', 'Mountain and valley embossing plates (zip)'),
-    exportBtn('Everything', 'pack', 'Pattern, models, design file and folding instructions in one zip'),
-  );
-
-  const info = el('span', { class: 'act-info num' });
-  const fitBtn = el('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Scale the pattern to fit one page (F)' });
-  fitBtn.innerHTML = ICON.fit;
-  fitBtn.append(document.createTextNode('Fit to page'));
-  fitBtn.addEventListener('click', () => fitToPage(app));
-
-  const resetBtn = el('button', { type: 'button', class: 'btn btn-sm btn-ghost', title: 'Back to the default design' });
-  let armTimer = null;
-  const disarm = () => {
-    clearTimeout(armTimer);
-    resetBtn.removeAttribute('data-armed');
-    resetBtn.innerHTML = ICON.reset;
-    resetBtn.append(document.createTextNode('Reset'));
-  };
-  disarm();
-  resetBtn.addEventListener('click', () => {
-    if (resetBtn.getAttribute('data-armed') === 'true') {
-      disarm();
-      store.reset();
-      app.toast('Design reset. Undo brings it back.', 'info');
-      return;
-    }
-    resetBtn.setAttribute('data-armed', 'true');
-    resetBtn.textContent = 'Click again to reset';
-    armTimer = setTimeout(disarm, 3000);
-  });
-  resetBtn.addEventListener('blur', () => { if (resetBtn.getAttribute('data-armed') === 'true') setTimeout(disarm, 150); });
-
-  container.append(pattern, fab, el('span', { class: 'act-spacer' }), info, fitBtn, resetBtn);
-
-  function sync() {
-    const d = store.design();
-    const L = store.layout();
-    const valid = d.valid && L;
-    for (const b of container.querySelectorAll('.act-group .btn')) {
-      if (b.getAttribute('aria-busy') !== 'true') b.disabled = !valid;
-    }
-    fitBtn.disabled = !valid;
-    const rb = d.params ? d.params.ringBottom : 0, rt = d.params ? d.params.ringTop : 0;
-    tubeBtn.title = `The deployed tube as a printable solid${rb > 0 || rt > 0 ? `, with its ${ringWords(rb, rt)}` : ''}`;
-    if (!valid) { info.textContent = 'No pattern'; info.className = 'act-info num warn'; return; }
-    const pct = Math.round(L.scale * 1000) / 10;
-    const legend = needsInfoPage(L) ? ' + legend' : '';
-    info.textContent = L.fits
-      ? `${L.page.name} ${L.page.orient} · ${pct}% · 1 page${legend}`
-      : `${L.page.name} · ${pct}% · ${L.tiles.length} pages${legend}`;
-    info.className = `act-info num${L.fits && pct === 100 ? '' : ' warn'}`;
-    // promise what Fit to page really does (it keeps the chosen orientation)
-    const fit = autoFitPercent(store.pattern(), store.params);
-    const atFit = layoutPattern(store.pattern(), { ...store.params, scale: fit });
-    info.title = !L.fits
-      ? `At ${pct}% the pattern needs ${L.tiles.length} pages, and the PDF adds a page for the legend and scale bar.${atFit.fits ? ` Fit to page (${fit}%) makes it fit one.` : ''}`
-      : legend ? `The sheet nearly fills the page: the legend and scale bar go on a page of their own.${atFit.fits && atFit.info && fit < pct ? ` Fit to page (${fit}%) makes room.` : ''}` : '';
-  }
-  sync();
-
-  return {
-    update(change) { if (!change || change.kind !== 'view') sync(); },
-    resize() {},
-    setActive() {},
-  };
+  // the paper tube changes size with the sheet: say so in both directions
+  const size = pct === 100 ? 'The tube has its design size.' : `The folded tube is ${pct < 100 ? 'smaller' : 'larger'} than the design by the same factor.`;
+  app.toast(`Scaled to ${pct}% to ${pct > p.scale ? 'fill' : 'fit'} one page. ${size}`, pct === 100 ? 'ok' : 'warn');
 }

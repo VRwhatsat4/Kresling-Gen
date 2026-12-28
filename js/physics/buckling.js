@@ -2,11 +2,12 @@
 //
 // One floor at its deployed equilibrium, bottom ring clamped and top ring
 // rigid, gives the 6x6 stiffness K of the top ring (modal.js). Its lateral-
-// rocking blocks are matched to a Timoshenko cantilever of length H:
+// rocking flexibility is matched to a Timoshenko cantilever of length H:
 //   C = K_block^-1,  C = [[H^3/(3 EI) + H/GA, H^2/(2 EI)], [H^2/(2 EI), H/EI]]
 //   EI = H / C_rr,   GA = H / (C_uu - H^3/(3 EI))
-// averaged over the x-z plane (ux, ry) and the y-z plane (uy, -rx; rx turns z
-// toward -y). The whole stack is a column of length L = N x H with effective
+// with C_uu and C_rr averaged over x and y. K_block is the whole 4x4 block (ux, uy,
+// rx, ry): a floor is chiral, so pushing it along x also tilts it about x (ux-rx).
+// Leaving that coupling out makes the column look 2 to 3 times too stiff. The whole stack is a column of length L = N x H with effective
 // length factor K (fixed-free 2, pinned 1, fixed-pinned 0.7, fixed-fixed 0.5):
 //   Pe = pi^2 EI / (K L)^2,   Pcr = Pe / (1 + Pe / GA)   (Engesser shear correction)
 // compared with the snap-through push from the energy path. Interior rings are
@@ -19,6 +20,7 @@
 
 import { energyAnalysis, floorModel, invalidResult, memoByParams } from './analysis.js';
 import { findEquilibrium, poseStiffness } from './modal.js';
+import { jacobiEigen } from './mechanics.js';
 
 export const K_FACTORS = { 'fixed-free': 2, pinned: 1, 'fixed-pinned': 0.7, 'fixed-fixed': 0.5 };
 
@@ -29,11 +31,20 @@ const END_NOTE = {
   'fixed-fixed': 'Both ends clamped square: the stiffest support.',
 };
 
-function planeFit(K, u, r, sgn, H) {
-  const kuu = K[u][u], kur = sgn * K[u][r], krr = K[r][r];
-  const det = kuu * krr - kur * kur;
-  if (!(det > 0) || !(kuu > 0) || !(krr > 0)) return null;
-  const cuu = krr / det, cur = -kur / det, crr = kuu / det;
+/** Flexibility of the top ring in (ux, uy, rx, ry); null when some direction has no stiffness. */
+function lateralFlexibility(K, H) {
+  const at = [0, 1, 3, 4], unit = [1, 1, H, H];         // rotations x H: all entries in N/mm
+  const { values, vectors } = jacobiEigen(at.map((i, p) => at.map((j, q) => (K[i][j] + K[j][i]) / (2 * unit[p] * unit[q]))));
+  if (!values.every((v) => v > 0)) return null;
+  return at.map((_, p) => at.map((__, q) => values.reduce((s, v, k) => s + (vectors[k][p] * vectors[k][q]) / v, 0) / (unit[p] * unit[q])));
+}
+
+/** Timoshenko beam with the same end flexibility as one floor. */
+function beamFit(K, H) {
+  const C = lateralFlexibility(K, H);
+  if (!C) return null;
+  // the y-z plane pairs uy with -rx (rx turns z toward -y)
+  const cuu = (C[0][0] + C[1][1]) / 2, crr = (C[2][2] + C[3][3]) / 2, cur = (C[0][3] - C[1][2]) / 2;
   const EI = H / crr;
   const bendOnly = (H * H * H) / (3 * EI);
   const shear = cuu - bendOnly;
@@ -49,16 +60,18 @@ export function bucklingFrom(design, energy) {
   try {
     const p = design.params;
     const model = floorModel(design);
+    // the deployed well of the energy curve, as in modalAnalysis: from the rigid shape
+    // the search can slide into the other well when the creases rest folded
+    const well = energy && energy.ok ? energy.deployed : null;
     const dep = design.states.deployed;
-    const eq = findEquilibrium(model, dep.H, dep.phi);
+    const eq = well
+      ? findEquilibrium(model, energy.H[well.index], energy.phi[well.index], { step: energy.H[1] - energy.H[0] })
+      : findEquilibrium(model, dep.H, dep.phi);
     if (eq.contact || !(eq.H > 0)) return { ok: false, reason: 'The deployed floor has no free equilibrium height.' };
     const K = poseStiffness(model, eq.H, eq.phi);
-    const fits = [planeFit(K, 0, 4, +1, eq.H), planeFit(K, 1, 3, -1, eq.H)].filter(Boolean);
-    if (!fits.length) return { ok: false, reason: 'The floor has no lateral stiffness here.' };
-    const EI = fits.reduce((s, f) => s + f.EI, 0) / fits.length;
-    const GAs = fits.map((f) => f.GA);
-    const GA = GAs.every((g) => Number.isFinite(g)) ? GAs.reduce((s, g) => s + g, 0) / GAs.length : Infinity;
-    const coupling = fits.reduce((s, f) => s + f.coupling, 0) / fits.length;
+    const fit = beamFit(K, eq.H);
+    if (!fit) return { ok: false, reason: 'The floor has no lateral stiffness here.' };
+    const { EI, GA, coupling } = fit;
 
     const Kf = K_FACTORS[p.endCond] ?? 2;
     const length = design.totalFloors * eq.H;

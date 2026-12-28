@@ -17,15 +17,16 @@ export async function openDesignFile(app, file) {
   try {
     const res = readDesignFile(await file.text());
     if (!res.ok) { app.toast(`Could not open ${file.name}: ${res.error}`, 'error'); return false; }
-    app.store.load(res.params);
+    const changed = app.store.load(res.params);
+    const back = changed ? 'Undo goes back.' : 'It is the design that was on screen already.';
     // say what was converted, limited or left out: a plain "Opened" would hide it
     const said = [...(res.notes || [])];
     if (res.ignored && res.ignored.length) {
       const names = res.ignored.slice(0, 6).join(', ') + (res.ignored.length > 6 ? ', …' : '');
       said.push(`Not used by this app and left out: ${names}.`);
     }
-    if (!said.length) app.toast(`Opened ${file.name}. Undo goes back.`, 'ok');
-    else app.toast(`Opened ${file.name}. ${said.join(' ')} Undo goes back.`, res.source === 'crease-gen' && res.drawable !== false ? 'info' : 'warn', { timeout: 0 });
+    if (!said.length) app.toast(`Opened ${file.name}. ${back}`, 'ok');
+    else app.toast(`Opened ${file.name}. ${said.join(' ')} ${back}`, res.source === 'crease-gen' && res.drawable !== false ? 'info' : 'warn', { timeout: 0 });
     return true;
   } catch (e) {
     app.toast(`Could not read ${file.name}.`, 'error');

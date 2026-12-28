@@ -3,7 +3,7 @@
 //   node tools/serve.mjs [port]      then open http://localhost:8765/
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { extname, join, normalize, resolve, dirname } from 'node:path';
+import { extname, join, normalize, resolve, dirname, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -19,7 +19,7 @@ const TYPES = {
 // CAPTURE_DIR is set (used to review canvases without a visible browser).
 const CAPTURE_DIR = process.env.CAPTURE_DIR || '';
 
-createServer(async (req, res) => {
+const server = createServer(async (req, res) => {
   try {
     const url = new URL(req.url, 'http://localhost');
     if (req.method === 'POST' && CAPTURE_DIR && /^\/__capture\/[a-z0-9-]{1,40}\.png$/.test(url.pathname)) {
@@ -34,7 +34,7 @@ createServer(async (req, res) => {
     let path = normalize(decodeURIComponent(url.pathname)).replace(/^([/\\])+/, '');
     if (path === '' || path.endsWith('/') || path.endsWith('\\')) path = join(path, 'index.html');
     const file = resolve(ROOT, path);
-    if (!file.startsWith(ROOT)) { res.writeHead(403).end('forbidden'); return; }
+    if (!file.startsWith(ROOT + sep)) { res.writeHead(403).end('forbidden'); return; }
     const info = await stat(file).catch(() => null);
     if (!info || !info.isFile()) { res.writeHead(404).end('not found'); return; }
     res.writeHead(200, { 'content-type': TYPES[extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' });
@@ -42,4 +42,6 @@ createServer(async (req, res) => {
   } catch (e) {
     res.writeHead(500).end(String(e));
   }
-}).listen(PORT, () => console.log(`serving ${ROOT} at http://localhost:${PORT}/`));
+});
+// this computer only: the folder is not meant for the network
+server.listen(PORT, '127.0.0.1', () => console.log(`serving ${ROOT} at http://localhost:${server.address().port}/`));

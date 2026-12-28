@@ -6,7 +6,7 @@ and the files to make it: PDF, SVG, PNG, DXF, an STL tube and STL embossing plat
 
 **Open the app:** [kreslinggen.vercel.app](https://kreslinggen.vercel.app) · no install, no account, nothing uploaded
 
-![Kresling Studio: design controls on the left, the printable crease pattern in the middle, the folded tube and its energy curve on the right](docs/screenshot.png)
+![Kresling Studio: design controls on the left, the printable crease pattern in the middle, the folded tube with its checks and sizes on the right](docs/screenshot.png)
 
 > **About the name.** This repository used to be called *Kresling-crease-Gen*, after the
 > first app that lived in it, Kresling Crease Generator. The app was rebuilt from scratch
@@ -25,9 +25,10 @@ and the files to make it: PDF, SVG, PNG, DXF, an STL tube and STL embossing plat
 
 ## What it does
 
-- **Exact geometry.** Give the two floor heights you want, or the flat strip (height and
-  crease angle); the app solves both rigid folded states in closed form and tells you
-  whether the tube is bistable, monostable or cannot fold.
+- **Exact geometry.** Set the crease angle and the folded height, and the deployed height
+  follows; or give the two floor heights you want, or the flat strip. The app solves both
+  rigid folded states exactly and tells you whether the tube is bistable, monostable or
+  cannot fold.
 - **Printable pattern.** The whole tube on one sheet, with seam strips, end rings,
   dimension labels and a scale bar. Too big for the page? It tiles across pages with
   overlap, or fits to one page in a click.
@@ -53,29 +54,29 @@ and the files to make it: PDF, SVG, PNG, DXF, an STL tube and STL embossing plat
 
 ## Using the app
 
-1. **Start from an example.** *Presets* has ready designs; anything you save there stays
-   in this browser.
-2. **Shape the tube** in the left sidebar. The chip in the top bar says at once whether the
-   design is bistable; an ⓘ next to a control explains it.
-3. **Check it** on the right: the folded tube, the energy curve (click or drag on it to
-   fold the 3-D view), stiffness, vibration and buckling.
-4. **Lay out the sheet**: paper size, print scale (*Fit to page* or `F`), end rings and
-   seam strips.
-5. **Export** from the bar under the pattern, then print at 100 % ("actual size"); the
-   scale bar on the sheet should measure 50 mm.
+1. **Start from an example** in the *Designs* menu. Designs you save there stay in this
+   browser.
+2. **Shape the tube** with the controls on the left; an ⓘ next to a control explains it.
+3. **Read the checks** under the tube: does it snap, does the sheet survive it, does it stay
+   straight, does it fit the paper. Click a check for the details. The slider under the tube
+   folds it.
+4. **Lay out the sheet** under *Sheet & print*: paper size, print scale, end rings and seam
+   strips. The line under the pattern says how it prints; *Fit to one page* (or `F`) scales it.
+5. **Export** from the menu at the top right, then print at 100 % ("actual size"). The
+   pattern's note says how long its scale bar should measure.
 
-Your work is saved in the browser as you go. *Save design* writes a `.json` file; *Open*
-reads it back, and so does dropping the file anywhere on the page. Presets exported by
+Your work is saved in the browser as you go. *Save as a design file* in the *Designs*
+menu writes a `.json` file; *Open a design file* reads it back, and so does dropping the file anywhere on the page. Presets exported by
 Kresling Crease Generator open too (see [below](#how-it-works)). Undo and redo cover every
 design change.
 
-On a phone the sections stack, and a bar at the bottom jumps between
-**Design · Pattern · 3-D · Analysis**. The theme button in the top bar switches between
+On a phone the tube and its controls share one page, and a bar at the bottom opens the other
+views: **Design · Pattern · Molds · Analysis · Explorer**. The theme button in the top bar switches between
 following the system, light and dark.
 
 ### Share a design
 
-*Copy link* (or `L`) copies a link that opens exactly this design, for example
+*Copy a link to this design* in the *Designs* menu (or `L`) copies a link that opens exactly this design, for example
 
 ```
 https://kreslinggen.vercel.app/#v=1&n=8&dia=60&floors=4
@@ -102,16 +103,16 @@ file, the link points to the online app.
 
 ### Files it makes
 
-| Button | File | Scale |
+| Export | File | Scale |
 |---|---|---|
 | PDF | Vector PDF, one page or tiled pages with a legend | print scale |
 | SVG | Layers: cut, mountain, valley, end ring, glue, info (one file per page when tiled) | print scale |
 | PNG | 300 dpi image of the sheet | print scale |
 | DXF | AutoCAD R12, mm, one layer per fold type, for cutters and CAD | print scale |
 | Tube STL | The deployed tube as a closed, printable solid | design size |
-| Mold STL | Mountain and valley embossing plates with a registration border (zip) | print scale |
+| Press mold STL | Mountain and valley embossing plates with a registration border (zip) | print scale |
 | Everything | All of the above plus `design.json` and `README.txt` with folding steps (zip) | |
-| Save design | `design.json`: the parameters, to open again later | |
+| *Designs* › Save as a design file | `.json`: the parameters, to open again later | |
 
 Files are named after the design: `kresling_n6_d40_f6` is 6 sides, 40 mm across,
 6 floors. A stack adds `x2`, a mirrored (left-handed) pattern adds `_left`, and files drawn
@@ -126,8 +127,17 @@ a = 2R·sin(π/n) (the chord, not the arc), height h and shift s; its long and s
 have lengths b² = s² + h² and c² = (s − a)² + h². Folding without stretching requires
 b² = H² + 4R²sin²(φ/2) and c² = H² + 4R²sin²((φ − 2π/n)/2), which gives
 sin(φ − π/n) = (2s − a)/(2R): exactly two rigid states whose twists add up to π + 2π/n
-(Guest & Pellegrino 1994). The app solves these in closed form, so a design can be given
-either as the two stable floor heights you want, or as the flat strip (height and crease angle).
+(Guest & Pellegrino 1994). So a design can be given in three ways ("Design by"):
+
+- **Crease angle** (the default): the angle and the folded floor height H1; the deployed
+  height follows. Both states exist for angles above 90° and below a limit set by the
+  number of sides, the diameter and H1 (135° − 90°/n for a tube that folds flat), and the
+  slider covers just that range. A larger angle makes a lower deployed floor.
+- **Folded heights**: the two stable floor heights.
+- **Flat pattern**: the strip height and crease angle as drawn, including tubes with one
+  stable state.
+
+Switching between them keeps the tube; the app says so when the new way cannot describe it.
 
 **Mountain and valley** come from the dihedral angles of the real folded shape. With
 the printed side outside: polygon rings and short diagonals are mountain folds, long
@@ -151,9 +161,11 @@ out a little narrower than the tube diameter (4.5 % with 6 sides, 17 % with 3).
 **Print scale.** The printed sheet, the DXF and the press molds all follow the print
 scale, so they stay one size; the 3-D printed tube (STL) stays at design size. The mold
 plates carry a low border along the sheet outline for lining the sheet up, and their
-ridge width is limited to 0.9 × the gap between neighbouring creases.
+ridge width is limited to 0.9 × the gap between neighbouring creases. Every crease gets a
+ridge; on creases too short for the corner clearance, the clearance is reduced. The app says
+so, and it also says where the wall of the tube STL comes out thinner than asked.
 
-**Presets from Kresling Crease Generator.** *Open* reads the preset files the earlier app
+**Presets from Kresling Crease Generator.** *Open a design file* reads the preset files the earlier app
 exports and converts them (cm to mm, arc side to chord, entered angle to drawn angle) so
 that every crease lands where that app prints it. Mountain and valley follow the folded
 shape, as everywhere in this app, so some fold directions differ from that app's red and
@@ -163,13 +175,15 @@ too, but this app draws no pattern for them and says why.
 **Mechanics** (`js/physics/`). Each panel is a constant-strain triangle (plane-stress
 St Venant–Kirchhoff, strain recovered exactly from its three side lengths). By default
 panels are *thin*: compression beyond the plate-buckling strain kπ²t²/(12(1−ν²)w²) is
-carried at constant stress, the way paper and film wrinkle. Creases are torsion springs
+carried at constant stress, the way paper and film wrinkle; a panel pulled one way narrows
+freely, as in a tension field. Creases are torsion springs
 k = E·t³/(12(1−ν²)·w) per unit length (Filipov et al. 2015) with an adjustable rest
 position between the deployed and folded shapes. The energy path relaxes the twist at
 each height (ends free to rotate) and reports the wells, barrier, snap and release
 forces, and peak panel strain against the sheet's limit. Vibration uses one floor with a
 rigid top ring and payload, 6 degrees of freedom (in the style of Kidambi & Wang 2020).
-Buckling fits a Timoshenko column to the lateral stiffness of one floor and compares the
+Buckling fits a Timoshenko column to the sideways and tilting stiffness of one floor
+(including the coupling between the two that comes from the twist) and compares the
 Euler/Engesser load of the stack with the snap force.
 
 **Limits.** Rings are rigid polygons, deformation is symmetric, and interior rings are
@@ -226,7 +240,7 @@ index.html               page shell: loads css/*.css and js/main.js
 css/
   app.css                tokens (light and dark), page grid, shared components
   flat.css view3d.css    one stylesheet per view: pattern, 3-D,
-  panels.css explorer.css  analysis panel, explorer
+  panels.css explorer.css  analysis, explorer
 js/
   main.js                boot: store, views, tabs, shortcuts, share links, file drop
   app/                   state and helpers, no drawing
@@ -246,9 +260,10 @@ js/
     analysis.js          energy path, snap forces, strain check
     modal.js buckling.js sweeps.js explore.js
   render/                canvas views: flat (pattern), moldview, view3d, camera, chart
-  ui/                    toolbar, controls (sidebar), actions (export bar), panels
-                         (analysis), explorer, sources (help dialog), shortcuts, openfile
-                         (open and drop), sectionnav (phone bar), toast, theme
+  ui/                    toolbar (top bar), exportmenu, controls (left), checks and states
+                         (under the tube), panels (analysis), explorer, actions (builds the
+                         exports), sources (help dialog), shortcuts, openfile (open and drop),
+                         sectionnav (phone bar), popover, toast, theme
   export/                svg, pdf, png, dxf, stl, json (design files), zip, save (pure)
 test/                    node tests, one file per area (harness.mjs, no test framework)
 tools/                   serve.mjs (dev server), build.mjs (bundler), test.mjs (runs
